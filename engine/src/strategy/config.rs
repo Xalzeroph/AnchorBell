@@ -67,7 +67,8 @@ pub struct StrategyProfile {
     pub universe_id: String,
     pub asset_class: AssetClass,
     pub environment: BinanceEnvironment,
-    pub index_anchors: bool,
+    /// Verified A/HK external-close anchor file. Binance index/mark data is never an anchor authority.
+    pub anchor_file: String,
     pub symbols: Vec<String>,
     pub output_root: String,
     pub capital_usdt: String,
@@ -153,6 +154,7 @@ impl StrategyProfile {
             || self.symbols.is_empty()
             || self.output_root.trim().is_empty()
             || self.capital_usdt.trim().is_empty()
+            || self.anchor_file.trim().is_empty()
             || self.m9_calibration_source_label.trim().is_empty()
         {
             return Err(
@@ -268,7 +270,7 @@ mod tests {
             universe_id: "test".into(),
             asset_class: AssetClass::OrdinaryEquity,
             environment: BinanceEnvironment::Production,
-            index_anchors: true,
+            anchor_file: "data/anchors/external-close.csv".into(),
             symbols: vec!["CXMTUSDT".into(), "cxmtusdt".into()],
             output_root: "target/test".into(),
             capital_usdt: "1".into(),

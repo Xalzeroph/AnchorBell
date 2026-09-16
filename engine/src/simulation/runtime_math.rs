@@ -881,6 +881,16 @@ pub(super) fn residual_regime_scaled_quantity(
     (i128::from(quantity) * scale_ppm / 1_000_000_i128).clamp(1, i128::from(quantity)) as i64
 }
 
+pub(super) fn live_market_calibration_ready(state: &SimulationSymbolState) -> bool {
+    let market_samples = state
+        .calibration
+        .return_abs_pico_bps
+        .len()
+        .min(state.calibration.spread_pico_bps.len())
+        .min(state.calibration.residual_abs_pico_bps.len());
+    market_samples >= super::MIN_LIVE_MARKET_CALIBRATION_SAMPLES
+}
+
 pub(super) fn m7_warmup_probe_admissible(
     state: &SimulationSymbolState,
     entry_floor_bps: i64,

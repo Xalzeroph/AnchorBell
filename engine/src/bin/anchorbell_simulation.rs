@@ -94,6 +94,9 @@ async fn main() {
     };
     let strategy_profile = StrategyProfile::load("config/anchorbell-simulation.json")
         .unwrap_or_else(|error| fail(format!("cannot load strategy profile: {error}")));
+    if args.index_anchors {
+        fail("Binance index anchors are non-authoritative; provide a verified external-close anchor file");
+    }
     let mut health = RuntimeHealthReporter::new("target/simulation-runtime-audit.jsonl");
     health
         .start(RuntimeProfile::Simulation, timestamp_ms())

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "policy_id": "M1-M9-pico-bps-server-20260906",
   "environment": "production",
-  "index_anchors": true,
+  "anchor_file": "data/anchors/external-close.csv",
   "symbols": [
     "CXMTUSDT",
     "UNITREEUSDT",

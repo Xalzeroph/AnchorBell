@@ -626,7 +626,7 @@ pub async fn run(
         "portfolio_drawdown_hard_bps": config.portfolio_drawdown_hard_bps,
         "fee_ppm": config.fee_ppm,
         "fee_schedule": config.fee_schedule,
-        "anchor_source": crate::simulation::engine::INDEX_ANCHOR_SOURCE,
+        "anchor_source": crate::simulation::EXTERNAL_CLOSE_ANCHOR_SOURCE,
         "anchor_kline_interval": config.anchor_kline_interval,
         "anchor_kline_lookback_ms": config.anchor_kline_lookback_ms,
         "anchor_kline_limit": config.anchor_kline_limit,
@@ -652,7 +652,7 @@ pub async fn run(
         "anchors": config.anchors.iter().map(|(symbol, anchor)| {
             (symbol, (anchor.close_price_ticks, anchor.observed_at_ms, anchor.valid_until_ms))
         }).collect::<BTreeMap<_, _>>(),
-        "anchor_source": crate::simulation::engine::INDEX_ANCHOR_SOURCE,
+        "anchor_source": crate::simulation::EXTERNAL_CLOSE_ANCHOR_SOURCE,
         "anchor_kline_interval": config.anchor_kline_interval,
         "anchor_kline_lookback_ms": config.anchor_kline_lookback_ms,
         "anchor_kline_limit": config.anchor_kline_limit,
@@ -701,7 +701,7 @@ pub async fn run(
         "threshold_scale_ppm": config.threshold_scale_ppm,
         "fee_ppm": config.fee_ppm,
         "fee_schedule": config.fee_schedule,
-        "anchor_source": crate::simulation::engine::INDEX_ANCHOR_SOURCE,
+        "anchor_source": crate::simulation::EXTERNAL_CLOSE_ANCHOR_SOURCE,
         "anchor_kline_interval": config.anchor_kline_interval,
         "anchor_kline_lookback_ms": config.anchor_kline_lookback_ms,
         "anchor_kline_limit": config.anchor_kline_limit,

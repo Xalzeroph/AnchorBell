@@ -87,7 +87,8 @@ pub struct SimulationStrategyProfile {
     pub schema_version: u16,
     pub policy_id: String,
     pub environment: String,
-    pub index_anchors: bool,
+    /// Verified external close snapshot; Binance index/mark data is evidence only.
+    pub anchor_file: PathBuf,
     pub symbols: Vec<String>,
     pub output_root: PathBuf,
     /// Decimal USDT string. Keeping money textual avoids JSON floating-point drift.
@@ -132,8 +133,8 @@ impl SimulationStrategyProfile {
             return Err("strategy profile policy_id cannot be empty".to_owned());
         }
         self.environment_value()?;
-        if !self.index_anchors {
-            return Err("strategy profile must enable index_anchors for live-like batch simulation".to_owned());
+        if self.anchor_file.as_os_str().is_empty() {
+            return Err("strategy profile anchor_file cannot be empty".to_owned());
         }
         if self.symbols.is_empty() {
             return Err("strategy profile symbols cannot be empty".to_owned());
@@ -232,7 +233,7 @@ mod tests {
             schema_version: SIMULATION_STRATEGY_PROFILE_SCHEMA_VERSION,
             policy_id: "test-policy".to_owned(),
             environment: "production".to_owned(),
-            index_anchors: true,
+            anchor_file: PathBuf::from("data/anchors/external-close.csv"),
             symbols: vec!["CXMTUSDT".to_owned()],
             output_root: PathBuf::from("target/simulation-profile-test"),
             capital_usdt: "1500".to_owned(),

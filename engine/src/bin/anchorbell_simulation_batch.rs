@@ -22,7 +22,7 @@ use anchorbell_engine::{
         RUN_REGISTRY_SCHEMA_VERSION,
     },
     simulation::{
-        allocate_positions, compiled_build_identity, load_index_anchor_set, run, PositionMode,
+        allocate_positions, compiled_build_identity, load_anchor_file, run, PositionMode,
         SimulationBatchConfig, SimulationBatchSpec,
     },
     strategy::StrategyProfile,
@@ -35,7 +35,7 @@ struct Args {
     profile_path: PathBuf,
     policy_id: Option<String>,
     environment: Option<BinanceEnvironment>,
-    index_anchors: Option<bool>,
+    anchor_file: Option<PathBuf>,
     symbols: Option<Vec<String>>,
     output_root: Option<PathBuf>,
     capital_usdt: Option<String>,
@@ -187,7 +187,10 @@ fn main() {
         .clone()
         .unwrap_or_else(|| profile.policy_id.clone());
     let environment = args.environment.unwrap_or(profile.environment);
-    let index_anchors = args.index_anchors.unwrap_or(profile.index_anchors);
+    let anchor_file = args
+        .anchor_file
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(&profile.anchor_file));
     let symbols = args
         .symbols
         .clone()
@@ -213,8 +216,13 @@ fn main() {
     let duration_secs = args.duration_secs.unwrap_or(profile.duration_secs);
     validate_simulation_instruments(&profile, &symbols)
         .unwrap_or_else(|error| fail(format!("instrument registry gate failed: {error}")));
-    if !index_anchors {
-        fail("batch execution requires live --index-anchors");
+    let anchors = load_anchor_file(&anchor_file).unwrap_or_else(|error| {
+        fail(format!(
+            "cannot load verified external-close anchors: {error}"
+        ))
+    });
+    if symbols.iter().any(|symbol| !anchors.contains_key(symbol)) {
+        fail("verified external-close anchor file is missing a configured symbol");
     }
     let _instance_guard =
         claim_single_simulation_batch_instance().unwrap_or_else(|error| fail(error));
@@ -301,37 +309,9 @@ fn main() {
                 timestamp_ms(),
             )
             .unwrap_or_else(|error| fail(format!("run checkpoint registration failed: {error}")));
-        // Never reuse a local anchor for a live simulation run. Bootstrap must obtain
-        // the current Binance index/FX-derived anchor set before any market
-        // event is admitted; transient REST failures wait and retry.
-        let anchor_set = loop {
-            let result = tokio::time::timeout(
-                std::time::Duration::from_secs(15),
-                load_index_anchor_set(
-                    environment,
-                    &symbols,
-                    profile.price_scale,
-                    &profile.anchor_kline_interval,
-                    profile.anchor_kline_lookback_ms,
-                    profile.anchor_kline_limit,
-                    None,
-                ),
-            )
-            .await;
-            match result {
-                Ok(Ok(set)) => break set,
-                Ok(Err(error)) => {
-                    eprintln!("index anchor bootstrap unavailable: {error}; retrying in 5s");
-                }
-                Err(_) => {
-                    eprintln!("index anchor bootstrap timed out after 15s; retrying in 5s");
-                }
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        };
-        let index_anchor_conversions = anchor_set.conversions;
-        let anchors = anchor_set
-            .anchors
+        // The anchor authority is an immutable, verified external-close
+        // snapshot. Binance market/index/mark data can only be evidence.
+        let anchors = anchors
             .into_iter()
             .filter(|(symbol, _)| {
                 symbols
@@ -409,7 +389,7 @@ fn main() {
             environment,
             symbols,
             anchors,
-            index_anchor_conversions,
+            index_anchor_conversions: None,
             entry_threshold_bps: profile.entry_threshold_bps,
             threshold_scale_ppm: profile.threshold_scale_ppm,
             max_position: profile.max_position,
@@ -435,11 +415,7 @@ fn main() {
             connect_timeout_ms: profile.connect_timeout_ms,
             read_timeout_ms: profile.read_timeout_ms,
             metrics_refresh_ms: profile.metrics_refresh_ms,
-            index_anchor_refresh_ms: if index_anchors {
-                profile.index_anchor_refresh_ms
-            } else {
-                0
-            },
+            index_anchor_refresh_ms: 0,
             anchor_kline_interval: profile.anchor_kline_interval.clone(),
             anchor_kline_lookback_ms: profile.anchor_kline_lookback_ms,
             anchor_kline_limit: profile.anchor_kline_limit,
@@ -497,7 +473,7 @@ fn parse_args() -> Result<Args, String> {
     let mut profile_path = PathBuf::from(DEFAULT_PROFILE_PATH);
     let mut policy_id = None;
     let mut environment = None;
-    let mut index_anchors = None;
+    let mut anchor_file = None;
     let mut symbols = None;
     let mut output_root = None;
     let mut capital_usdt = None;
@@ -507,7 +483,7 @@ fn parse_args() -> Result<Args, String> {
         match flag.as_str() {
             "--strategy-profile" => profile_path = PathBuf::from(next(&mut args, &flag)?),
             "--policy-id" => policy_id = Some(next(&mut args, &flag)?),
-            "--index-anchors" => index_anchors = Some(true),
+            "--anchor-file" => anchor_file = Some(PathBuf::from(next(&mut args, &flag)?)),
             "--environment" => {
                 environment = Some(
                     next(&mut args, &flag)?
@@ -538,7 +514,7 @@ fn parse_args() -> Result<Args, String> {
         profile_path,
         policy_id,
         environment,
-        index_anchors,
+        anchor_file,
         symbols,
         output_root,
         capital_usdt,
@@ -684,7 +660,7 @@ fn terminate_simulation_batch_process(pid: u32) {
 }
 
 fn print_usage() {
-    eprintln!("usage: anchorbell_simulation_batch [--strategy-profile PATH] [--policy-id ID] [--index-anchors] [--environment production] [--symbols S1,S2] [--output-root PATH] [--capital-usdt N] [--duration-secs N]");
+    eprintln!("usage: anchorbell_simulation_batch [--strategy-profile PATH] [--anchor-file PATH] [--environment production] [--symbols S1,S2] [--output-root PATH] [--capital-usdt N] [--duration-secs N]");
     eprintln!(
         "execution economics, queueing, latency, and refresh cadence are controlled by the unified runtime profile"
     );

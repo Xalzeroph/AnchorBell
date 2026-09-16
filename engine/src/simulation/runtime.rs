@@ -463,6 +463,9 @@ pub fn load_anchor_file(path: &Path) -> Result<BTreeMap<String, AnchorSnapshot>,
 }
 
 pub const INDEX_ANCHOR_SOURCE: &str = "binance_index_price_klines";
+/// The only anchor source permitted to authorize the simulation strategy.
+/// The file must be verified from the relevant A/HK exchange close.
+pub const EXTERNAL_CLOSE_ANCHOR_SOURCE: &str = "verified_external_close_csv";
 
 /// Fetches the official Binance TradFi index price for every selected symbol
 /// and materializes a run-local static anchor. No credentials or order API are
@@ -1013,6 +1016,10 @@ const THRESHOLD_PRIOR_SPREAD_PICO_BPS: i64 = 2 * PICO_BPS_SCALE;
 /// Do not infer a tail probability from a handful of fills. This is a policy
 /// sample floor, not an exchange/trading-rule constant.
 const MIN_MARKOUT_FEEDBACK_SAMPLES: usize = 8;
+/// No production entry may use the volatility/spread prior before the live
+/// run has accumulated a causal market window. This is intentionally based
+/// only on observations from the current run, never persisted history.
+const MIN_LIVE_MARKET_CALIBRATION_SAMPLES: usize = 32;
 /// Pseudo-observations for the zero-trend prior. A short burst of one-sided
 /// prints must not immediately veto a mean-reversion quote.
 const TREND_PRIOR_OBSERVATIONS: i128 = 32;
@@ -2933,6 +2940,11 @@ impl SimulationEngine {
                     );
                     (desired, true, state.working.is_some(), exit_reason)
                 }
+            } else if !live_market_calibration_ready(state) {
+                // Cold start is observation-only. Do not let the prior-based
+                // warm-up probe create risk before a causal in-run market
+                // window has been collected.
+                (None, false, state.working.is_some(), "insufficient_history")
             } else if strategy_variant == SimulationPolicyVariant::M9DeadlineCausalDroMpc {
                 let (intent, reduce_only, reason) = m9_intent_for_state(
                     state,
