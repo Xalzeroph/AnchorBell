@@ -36,10 +36,7 @@ impl ContractTransform {
         } else {
             scaled
         };
-        value
-            .clamp(i128::from(i64::MIN), i128::from(i64::MAX))
-            .try_into()
-            .ok()
+        value.try_into().ok()
     }
 }
 
@@ -309,6 +306,17 @@ mod tests {
             inverse: false,
         };
         assert_eq!(transform.transform_ticks(7), Some(14));
+    }
+
+    #[test]
+    fn contract_transform_rejects_unrepresentable_ticks() {
+        let transform = ContractTransform {
+            price_scale: 0,
+            quote_currency: "USDT".to_owned(),
+            multiplier: 2,
+            inverse: false,
+        };
+        assert_eq!(transform.transform_ticks(i64::MAX), None);
     }
 
     #[test]
