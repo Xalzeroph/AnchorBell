@@ -23,6 +23,17 @@ pub struct QueueModel {
 
 impl QueueModel {
     pub fn fill_quantity(self, quote: MakerQuote, book: TopOfBook, aggressed_quantity: i64) -> i64 {
+        let quoted_level = match quote.side {
+            Side::Buy => book.bid_price_ticks,
+            Side::Sell => book.ask_price_ticks,
+        };
+        if quote.price_ticks <= 0
+            || book.bid_price_ticks <= 0
+            || book.ask_price_ticks < book.bid_price_ticks
+            || quote.price_ticks != quoted_level
+        {
+            return 0;
+        }
         let required_ahead = self
             .visible_ahead
             .max(0)
@@ -139,6 +150,26 @@ mod tests {
             8,
         );
         assert_eq!(fill, 1);
+    }
+
+    #[test]
+    fn queue_model_rejects_quotes_outside_the_visible_level() {
+        let book = TopOfBook {
+            bid_price_ticks: 100,
+            ask_price_ticks: 102,
+            bid_quantity: 10,
+            ask_quantity: 10,
+        };
+        let fill = QueueModel::default().fill_quantity(
+            MakerQuote {
+                side: Side::Buy,
+                price_ticks: 99,
+                quantity: 5,
+            },
+            book,
+            10,
+        );
+        assert_eq!(fill, 0);
     }
 
     #[test]
