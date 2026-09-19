@@ -184,12 +184,11 @@ mod tests {
 
     #[test]
     fn runtime_config_rejects_unknown_environment_keys() {
-        let mut value: serde_json::Value =
-            serde_json::from_str(include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../config/anchorbell-binance-runtime.json"
-            )))
-            .unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../config/anchorbell-binance-runtime.json"
+        )))
+        .unwrap();
         let environments = value
             .get_mut("environments")
             .and_then(serde_json::Value::as_object_mut)
