@@ -106,14 +106,18 @@ impl BinanceRuntimeConfig {
         if self.environments.len() != 2
             || !self.environments.contains_key("testnet")
             || !self.environments.contains_key("production")
-            || self.environments.values().any(|endpoint| {
-                endpoint.rest_base.trim().is_empty()
-                    || endpoint.market_ws_base.trim().is_empty()
-                    || endpoint.public_market_ws_base.trim().is_empty()
-                    || endpoint.order_ws_base.trim().is_empty()
-                    || endpoint.user_data_ws_base.trim().is_empty()
-            })
-            || self.request_weights.generic == 0
+        {
+            return Err(
+                "Binance runtime configuration must define exactly testnet and production environments",
+            );
+        }
+        if self.environments.values().any(|endpoint| {
+            endpoint.rest_base.trim().is_empty()
+                || endpoint.market_ws_base.trim().is_empty()
+                || endpoint.public_market_ws_base.trim().is_empty()
+                || endpoint.order_ws_base.trim().is_empty()
+                || endpoint.user_data_ws_base.trim().is_empty()
+        }) || self.request_weights.generic == 0
             || self.request_weights.exchange_info == 0
             || self.request_weights.funding == 0
             || self.request_weights.index_price_klines == 0
