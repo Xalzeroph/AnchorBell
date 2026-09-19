@@ -418,8 +418,11 @@ impl ExecutionSupervisor {
         });
         let anchor_ready = state.is_some_and(|state| state.anchor_ready);
         let equity_closed = state.is_some_and(|state| state.equity_closed);
-        let funding_known =
-            state.is_some_and(|state| state.funding_known && state.next_funding_at_ms > now_ms);
+        let funding_known = state.is_some_and(|state| {
+            state.funding_known
+                && state.next_funding_at_ms != 0
+                && now_ms.saturating_add(self.config.funding_lead_ms) < state.next_funding_at_ms
+        });
         let position_capacity = state.is_some_and(|state| {
             let next_position = match intent.side {
                 Side::Buy => i128::from(state.position) + i128::from(intent.quantity),
@@ -756,6 +759,25 @@ mod tests {
             value.evaluate("CXMTUSDT", OrderIntent::maker_buy(7, 100, 1), 1_000),
             GateDecision::Flatten(GateReason::FundingWindow)
         );
+    }
+
+    #[test]
+    fn audit_marks_funding_window_as_entry_blocked() {
+        let mut value = ready(supervisor());
+        value
+            .observe_symbol("CXMTUSDT", 1_000, 1_000, true, true, true, 301_000, 10)
+            .unwrap();
+
+        let (decision, audit) =
+            value.evaluate_with_audit("CXMTUSDT", OrderIntent::maker_buy(7, 100, 1), 1_000);
+        assert_eq!(decision, GateDecision::Flatten(GateReason::FundingWindow));
+        let funding_gate = audit
+            .gates
+            .iter()
+            .find(|gate| gate.name == "funding")
+            .expect("funding gate must be audited");
+        assert!(!funding_gate.passed);
+        assert_eq!(funding_gate.reason, "funding unknown or inside flatten window");
     }
 
     #[test]
