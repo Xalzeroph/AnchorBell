@@ -442,10 +442,7 @@ mod tests {
                 h_s_survives: true,
                 falsification,
             };
-            assert_eq!(
-                adjudicate_hypotheses(gate),
-                ValidationVerdict::Inconclusive
-            );
+            assert_eq!(adjudicate_hypotheses(gate), ValidationVerdict::Inconclusive);
         }
     }
 }
