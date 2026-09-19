@@ -85,6 +85,7 @@ struct QuoteState {
     ask: Option<i64>,
     mark: Option<MarkPrice>,
     book_event_time_ms: u64,
+    book_update_id: Option<u64>,
 }
 
 pub struct EvidenceAccumulator {
@@ -134,11 +135,15 @@ impl EvidenceAccumulator {
     ) -> Vec<EvidenceRecord> {
         let (symbol, event_time_ms) = match event {
             BinanceMarketEvent::BookTicker(book) => {
-                self.update_book(book);
+                if !self.update_book(book) {
+                    return Vec::new();
+                }
                 (book.symbol.to_ascii_uppercase(), book.event_time_ms)
             }
             BinanceMarketEvent::MarkPrice(mark) => {
-                self.update_mark(mark);
+                if !self.update_mark(mark) {
+                    return Vec::new();
+                }
                 (mark.symbol.to_ascii_uppercase(), mark.event_time_ms)
             }
             _ => return Vec::new(),
@@ -205,22 +210,39 @@ impl EvidenceAccumulator {
         self.flush_due(&symbol, now, price_ticks, index_ticks)
     }
 
-    fn update_book(&mut self, book: &BookTicker) {
+    fn update_book(&mut self, book: &BookTicker) -> bool {
         let quote = self
             .quotes
             .entry(book.symbol.to_ascii_uppercase())
             .or_default();
+        if quote.book_event_time_ms > book.event_time_ms
+            || quote
+                .book_update_id
+                .is_some_and(|update_id| update_id >= book.update_id)
+        {
+            return false;
+        }
         quote.bid = Some(book.bid_price.0);
         quote.ask = Some(book.ask_price.0);
-        quote.book_event_time_ms = quote.book_event_time_ms.max(book.event_time_ms);
+        quote.book_event_time_ms = book.event_time_ms;
+        quote.book_update_id = Some(book.update_id);
+        true
     }
 
-    fn update_mark(&mut self, mark: &MarkPrice) {
+    fn update_mark(&mut self, mark: &MarkPrice) -> bool {
         let quote = self
             .quotes
             .entry(mark.symbol.to_ascii_uppercase())
             .or_default();
+        if quote
+            .mark
+            .as_ref()
+            .is_some_and(|current| current.event_time_ms >= mark.event_time_ms)
+        {
+            return false;
+        }
         quote.mark = Some(mark.clone());
+        true
     }
 
     fn flush_due(
@@ -398,6 +420,7 @@ mod tests {
                     latest_funding_rate_e8: None,
                 }),
                 book_event_time_ms: 900,
+                book_update_id: Some(0),
             },
         );
 
@@ -413,6 +436,70 @@ mod tests {
         });
         assert!(accumulator.observe(&event, 1_000, &anchors).is_empty());
         assert_eq!(accumulator.summary().eligible_observations, 0);
+    }
+
+    #[test]
+    fn evidence_ignores_out_of_order_quote_updates() {
+        let mut accumulator = EvidenceAccumulator::new(EvidenceConfig::default());
+        let mut anchors = BTreeMap::new();
+        anchors.insert(
+            "CXMTUSDT".to_owned(),
+            AnchorSnapshot {
+                close_price_ticks: 100,
+                observed_at_ms: 900,
+                valid_until_ms: 0,
+            },
+        );
+        let current_book = BinanceMarketEvent::BookTicker(BookTicker {
+            symbol: "CXMTUSDT".to_owned(),
+            event_time_ms: 2_000,
+            transaction_time_ms: 2_000,
+            update_id: 20,
+            bid_price: PriceTicks(100),
+            bid_quantity: Quantity(1),
+            ask_price: PriceTicks(102),
+            ask_quantity: Quantity(1),
+        });
+        let current_mark = BinanceMarketEvent::MarkPrice(MarkPrice {
+            symbol: "CXMTUSDT".to_owned(),
+            event_time_ms: 2_000,
+            mark_price: PriceTicks(101),
+            index_price: PriceTicks(100),
+            next_funding_time_ms: 3_000,
+            latest_funding_rate_e8: None,
+        });
+        accumulator.observe(&current_book, 2_000, &anchors);
+        accumulator.observe(&current_mark, 2_000, &anchors);
+        assert_eq!(accumulator.summary().eligible_observations, 1);
+
+        let stale_book = BinanceMarketEvent::BookTicker(BookTicker {
+            symbol: "CXMTUSDT".to_owned(),
+            event_time_ms: 1_000,
+            transaction_time_ms: 1_000,
+            update_id: 10,
+            bid_price: PriceTicks(200),
+            bid_quantity: Quantity(1),
+            ask_price: PriceTicks(202),
+            ask_quantity: Quantity(1),
+        });
+        let stale_mark = BinanceMarketEvent::MarkPrice(MarkPrice {
+            symbol: "CXMTUSDT".to_owned(),
+            event_time_ms: 1_000,
+            mark_price: PriceTicks(201),
+            index_price: PriceTicks(200),
+            next_funding_time_ms: 3_000,
+            latest_funding_rate_e8: None,
+        });
+        assert!(accumulator.observe(&stale_book, 2_100, &anchors).is_empty());
+        assert!(accumulator.observe(&stale_mark, 2_100, &anchors).is_empty());
+
+        let quote = accumulator.quotes.get("CXMTUSDT").unwrap();
+        assert_eq!(quote.bid, Some(100));
+        assert_eq!(quote.ask, Some(102));
+        assert_eq!(quote.book_event_time_ms, 2_000);
+        assert_eq!(quote.book_update_id, Some(20));
+        assert_eq!(quote.mark.as_ref().unwrap().event_time_ms, 2_000);
+        assert_eq!(accumulator.summary().eligible_observations, 1);
     }
 
     #[test]
