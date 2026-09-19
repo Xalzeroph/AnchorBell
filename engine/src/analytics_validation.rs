@@ -471,6 +471,10 @@ pub struct MakerProbeResult {
 }
 
 pub fn self_excluded_lob_probe(input: MakerProbeInput) -> MakerProbeResult {
+    let quantities_valid = input.bid_quantity >= 0
+        && input.ask_quantity >= 0
+        && input.own_bid_quantity >= 0
+        && input.own_ask_quantity >= 0;
     let bid = input
         .bid_quantity
         .saturating_sub(input.own_bid_quantity.max(0));
@@ -482,7 +486,7 @@ pub fn self_excluded_lob_probe(input: MakerProbeInput) -> MakerProbeResult {
     } else {
         None
     };
-    let availability = if mid_ticks.is_some() {
+    let availability = if mid_ticks.is_some() && quantities_valid {
         MethodAvailability::Available
     } else {
         MethodAvailability::Indeterminate
@@ -927,6 +931,31 @@ mod method_tests {
         assert!(summary.ruin);
         assert_eq!(summary.terminal_equity_bps, 160);
         assert_eq!(summary.availability, MethodAvailability::Available);
+    }
+
+    #[test]
+    fn maker_probe_rejects_negative_quantities() {
+        for input in [
+            MakerProbeInput {
+                bid_ticks: 100,
+                ask_ticks: 102,
+                bid_quantity: -1,
+                ask_quantity: 10,
+                own_bid_quantity: 0,
+                own_ask_quantity: 0,
+            },
+            MakerProbeInput {
+                bid_ticks: 100,
+                ask_ticks: 102,
+                bid_quantity: 10,
+                ask_quantity: 10,
+                own_bid_quantity: -1,
+                own_ask_quantity: 0,
+            },
+        ] {
+            let result = self_excluded_lob_probe(input);
+            assert_eq!(result.availability, MethodAvailability::Indeterminate);
+        }
     }
 
     #[test]
