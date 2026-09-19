@@ -2940,10 +2940,13 @@ impl SimulationEngine {
                     );
                     (desired, true, state.working.is_some(), exit_reason)
                 }
-            } else if !live_market_calibration_ready(state) {
-                // Cold start is observation-only. Do not let the prior-based
-                // warm-up probe create risk before a causal in-run market
-                // window has been collected.
+            } else if strategy_variant != SimulationPolicyVariant::M0Fixed
+                && !live_market_calibration_ready(state)
+            {
+                // Adaptive production policies are observation-only until a
+                // causal in-run market window exists. M0Fixed is intentionally
+                // kept as an un-gated baseline for calibration and regression
+                // comparisons; it never becomes the production policy.
                 (None, false, state.working.is_some(), "insufficient_history")
             } else if strategy_variant == SimulationPolicyVariant::M9DeadlineCausalDroMpc {
                 let (intent, reduce_only, reason) = m9_intent_for_state(
