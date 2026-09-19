@@ -94,6 +94,13 @@ pub struct HistoricalFileSummary {
 }
 
 impl HistoricalFileSummary {
+    fn require_non_empty(self) -> Result<Self, DataError> {
+        if self.row_count == 0 {
+            return Err(DataError::EmptyDataset);
+        }
+        Ok(self)
+    }
+
     fn record(&mut self, timestamp_ms: i64, allow_equal: bool) -> Result<(), DataError> {
         if let Some(previous_ms) = self.last_timestamp_ms {
             let is_out_of_order =
@@ -118,6 +125,7 @@ pub enum DataError {
     InvalidDate,
     MissingInterval,
     InvalidInterval,
+    EmptyDataset,
     Io,
     InvalidRow {
         expected_at_least: usize,
@@ -285,7 +293,7 @@ pub fn summarize_klines<R: BufRead>(reader: R) -> Result<HistoricalFileSummary, 
             summary.record(row.open_time_ms, false)?;
         }
     }
-    Ok(summary)
+    summary.require_non_empty()
 }
 
 pub fn summarize_trades<R: BufRead>(reader: R) -> Result<HistoricalFileSummary, DataError> {
@@ -295,7 +303,7 @@ pub fn summarize_trades<R: BufRead>(reader: R) -> Result<HistoricalFileSummary, 
             summary.record(row.time_ms, true)?;
         }
     }
-    Ok(summary)
+    summary.require_non_empty()
 }
 
 pub fn summarize_agg_trades<R: BufRead>(reader: R) -> Result<HistoricalFileSummary, DataError> {
@@ -305,7 +313,7 @@ pub fn summarize_agg_trades<R: BufRead>(reader: R) -> Result<HistoricalFileSumma
             summary.record(row.time_ms, true)?;
         }
     }
-    Ok(summary)
+    summary.require_non_empty()
 }
 #[cfg(test)]
 mod tests {
@@ -318,6 +326,32 @@ mod tests {
             monthly_download_url(PublicDataKind::Klines, "cxmtusdt", Some("1m"), 2026, 9)
                 .unwrap(),
             "https://data.binance.vision/data/futures/um/monthly/klines/CXMTUSDT/1m/CXMTUSDT-1m-2026-09.zip"
+        );
+    }
+
+    #[test]
+    fn empty_or_header_only_history_is_rejected() {
+        assert_eq!(
+            summarize_klines(Cursor::new("")),
+            Err(DataError::EmptyDataset)
+        );
+        assert_eq!(
+            summarize_klines(Cursor::new(
+                "open_time,open,high,low,close,volume,close_time\n"
+            )),
+            Err(DataError::EmptyDataset)
+        );
+        assert_eq!(
+            summarize_trades(Cursor::new(
+                "id,price,qty,quote_qty,time,is_buyer_maker\n"
+            )),
+            Err(DataError::EmptyDataset)
+        );
+        assert_eq!(
+            summarize_agg_trades(Cursor::new(
+                "agg_trade_id,price,qty,first_id,last_id,time,is_buyer_maker\n"
+            )),
+            Err(DataError::EmptyDataset)
         );
     }
 
