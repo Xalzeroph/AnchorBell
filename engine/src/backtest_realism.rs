@@ -62,7 +62,9 @@ impl CostModel {
         if self.fee_denominator <= 0 {
             return i64::MAX;
         }
-        notional_ticks.saturating_mul(self.maker_fee_numerator) / self.fee_denominator
+        let fee = i128::from(notional_ticks) * i128::from(self.maker_fee_numerator)
+            / i128::from(self.fee_denominator);
+        fee.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
     }
 
     pub fn net_ticks(self, gross_ticks: i64, notional_ticks: i64) -> i64 {
@@ -180,5 +182,15 @@ mod tests {
             funding_ticks: 2,
         };
         assert_eq!(model.net_ticks(20, 1000), 17);
+    }
+
+    #[test]
+    fn fee_model_does_not_saturate_before_division() {
+        let model = CostModel {
+            maker_fee_numerator: 2,
+            fee_denominator: 2,
+            funding_ticks: 0,
+        };
+        assert_eq!(model.fee_ticks(i64::MAX), i64::MAX);
     }
 }
