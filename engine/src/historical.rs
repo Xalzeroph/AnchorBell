@@ -342,9 +342,7 @@ mod tests {
             Err(DataError::EmptyDataset)
         );
         assert_eq!(
-            summarize_trades(Cursor::new(
-                "id,price,qty,quote_qty,time,is_buyer_maker\n"
-            )),
+            summarize_trades(Cursor::new("id,price,qty,quote_qty,time,is_buyer_maker\n")),
             Err(DataError::EmptyDataset)
         );
         assert_eq!(
