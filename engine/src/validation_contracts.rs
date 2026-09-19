@@ -24,6 +24,7 @@ impl PreregistrationManifest {
             || self.strategy_version.trim().is_empty()
             || self.data_digest.trim().is_empty()
             || self.horizons_ms.is_empty()
+            || self.horizons_ms.first() == Some(&0)
             || self.min_effect_bps < 0
             || self.alpha_ppm == 0
             || self.alpha_ppm >= 1_000_000
@@ -348,6 +349,23 @@ mod tests {
             sealed: true,
         };
         assert_eq!(manifest.digest(), manifest.digest());
+    }
+
+    #[test]
+    fn preregistration_rejects_zero_horizon() {
+        let manifest = PreregistrationManifest {
+            schema_version: VALIDATION_CONTRACT_SCHEMA_VERSION,
+            manifest_id: "m-1".to_owned(),
+            strategy_version: "strategy-1".to_owned(),
+            data_digest: "sha256:data".to_owned(),
+            horizons_ms: vec![0, 1_000],
+            min_effect_bps: 5,
+            alpha_ppm: 50_000,
+            seed: 7,
+            sealed: true,
+        };
+        assert_eq!(manifest.validate(), Err("invalid preregistration manifest"));
+        assert_eq!(manifest.digest(), Err("invalid preregistration manifest"));
     }
 
     #[test]
