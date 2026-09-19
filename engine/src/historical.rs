@@ -38,7 +38,9 @@ pub fn monthly_download_url(
     let (path, file) = match kind {
         PublicDataKind::Klines => {
             let interval = interval.ok_or(DataError::MissingInterval)?;
-            if interval.is_empty() || interval.contains('/') {
+            if interval.is_empty()
+                || !interval.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            {
                 return Err(DataError::InvalidInterval);
             }
             let file = format!("{symbol}-{interval}-{year}-{month:02}.zip");
@@ -477,6 +479,24 @@ mod tests {
         assert_eq!(
             monthly_download_url(PublicDataKind::Klines, "CXMTUSDT", None, 2026, 1),
             Err(DataError::MissingInterval)
+        );
+        for unsafe_interval in ["../1m", "1m?raw=1", "1m#fragment", r"1m\archive", "1 m"] {
+            assert_eq!(
+                monthly_download_url(
+                    PublicDataKind::Klines,
+                    "CXMTUSDT",
+                    Some(unsafe_interval),
+                    2026,
+                    1
+                ),
+                Err(DataError::InvalidInterval),
+                "{unsafe_interval} must not enter the archive URL"
+            );
+        }
+        assert!(
+            monthly_download_url(PublicDataKind::Klines, "CXMTUSDT", Some("1M"), 2026, 1)
+                .unwrap()
+                .contains("/1M/")
         );
     }
 }
