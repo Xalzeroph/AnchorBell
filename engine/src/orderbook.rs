@@ -125,12 +125,21 @@ impl LocalOrderBook {
             });
         }
         for level in &update.bids {
-            insert_level(&mut self.bids, level.price.0, level.quantity.0)?;
+            if let Err(error) = insert_level(&mut self.bids, level.price.0, level.quantity.0) {
+                self.valid = false;
+                return Err(error);
+            }
         }
         for level in &update.asks {
-            insert_level(&mut self.asks, level.price.0, level.quantity.0)?;
+            if let Err(error) = insert_level(&mut self.asks, level.price.0, level.quantity.0) {
+                self.valid = false;
+                return Err(error);
+            }
         }
-        validate_crossed(&self.bids, &self.asks)?;
+        if let Err(error) = validate_crossed(&self.bids, &self.asks) {
+            self.valid = false;
+            return Err(error);
+        }
         self.last_update_id = Some(update.final_update_id);
         self.awaiting_first_diff = false;
         Ok(())
@@ -188,10 +197,16 @@ impl LocalOrderBook {
             });
         }
         for level in &update.bids {
-            insert_level(&mut self.bids, level.price.0, level.quantity.0)?;
+            if let Err(error) = insert_level(&mut self.bids, level.price.0, level.quantity.0) {
+                self.valid = false;
+                return Err(error);
+            }
         }
         for level in &update.asks {
-            insert_level(&mut self.asks, level.price.0, level.quantity.0)?;
+            if let Err(error) = insert_level(&mut self.asks, level.price.0, level.quantity.0) {
+                self.valid = false;
+                return Err(error);
+            }
         }
         if let Err(error) = validate_crossed(&self.bids, &self.asks) {
             self.valid = false;
@@ -428,6 +443,21 @@ mod tests {
         assert_eq!(
             book.load_snapshot(1, &[(99, -1)], &[(101, 1)]),
             Err(OrderBookError::InvalidLevel)
+        );
+    }
+
+    #[test]
+    fn invalid_diff_requires_a_fresh_snapshot() {
+        let mut book = LocalOrderBook::default();
+        book.load_snapshot(10, &[(99, 3)], &[(101, 4)]).unwrap();
+        let mut invalid = update(11, 12, Some(10));
+        invalid.bids[0].quantity = Quantity(-1);
+
+        assert_eq!(book.apply_diff(&invalid), Err(OrderBookError::InvalidLevel));
+        assert!(!book.is_valid());
+        assert_eq!(
+            book.apply_diff(&update(13, 14, Some(12))),
+            Err(OrderBookError::SnapshotRequired)
         );
     }
 }
