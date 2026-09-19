@@ -18,7 +18,7 @@ pub struct ContractTransform {
 
 impl ContractTransform {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.price_scale > 18 || self.multiplier <= 0 || self.quote_currency.is_empty() {
+        if self.price_scale > 18 || self.multiplier <= 0 || self.quote_currency.trim().is_empty() {
             return Err("invalid contract transform");
         }
         Ok(())
@@ -85,10 +85,10 @@ pub struct AnchorDefinition {
 
 impl AnchorDefinition {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.symbol.is_empty()
+        if self.symbol.trim().is_empty()
             || self.close_price_ticks <= 0
             || self.valid_until_ms <= self.observed_at_ms
-            || self.rule_regime_id.is_empty()
+            || self.rule_regime_id.trim().is_empty()
         {
             return Err("invalid anchor definition");
         }
@@ -309,6 +309,35 @@ mod tests {
             inverse: false,
         };
         assert_eq!(transform.transform_ticks(7), Some(14));
+    }
+
+    #[test]
+    fn anchor_definition_rejects_blank_identity_fields() {
+        let transform = ContractTransform {
+            price_scale: 2,
+            quote_currency: "USDT".to_owned(),
+            multiplier: 1,
+            inverse: false,
+        };
+        let mut anchor = AnchorDefinition {
+            symbol: "  ".to_owned(),
+            kind: AnchorKind::FrozenClose,
+            close_price_ticks: 100,
+            observed_at_ms: 1_000,
+            valid_until_ms: 2_000,
+            transform: transform.clone(),
+            rule_regime_id: "regime-1".to_owned(),
+            immutable: true,
+        };
+        assert_eq!(anchor.validate(), Err("invalid anchor definition"));
+
+        anchor.symbol = "CXMTUSDT".to_owned();
+        anchor.rule_regime_id = "\t".to_owned();
+        assert_eq!(anchor.validate(), Err("invalid anchor definition"));
+
+        anchor.rule_regime_id = "regime-1".to_owned();
+        anchor.transform.quote_currency = "  ".to_owned();
+        assert_eq!(anchor.validate(), Err("invalid contract transform"));
     }
 
     #[test]
