@@ -221,7 +221,7 @@ impl EvidenceAccumulator {
             .entry(mark.symbol.to_ascii_uppercase())
             .or_default();
         quote.mark = Some(mark.clone());
-        quote.event_time_ms = quote.event_time_ms.max(mark.event_time_ms);
+
     }
 
     fn flush_due(
@@ -363,6 +363,7 @@ fn basis_bps(value: i64, reference: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::strategy::{PriceTicks, Quantity};
 
     #[test]
     fn signed_improvement_is_positive_when_residual_converges() {
