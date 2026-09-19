@@ -38,9 +38,7 @@ pub fn monthly_download_url(
     let (path, file) = match kind {
         PublicDataKind::Klines => {
             let interval = interval.ok_or(DataError::MissingInterval)?;
-            if interval.is_empty()
-                || !interval.bytes().all(|byte| byte.is_ascii_alphanumeric())
-            {
+            if interval.is_empty() || !interval.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
                 return Err(DataError::InvalidInterval);
             }
             let file = format!("{symbol}-{interval}-{year}-{month:02}.zip");
