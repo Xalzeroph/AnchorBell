@@ -221,7 +221,6 @@ impl EvidenceAccumulator {
             .entry(mark.symbol.to_ascii_uppercase())
             .or_default();
         quote.mark = Some(mark.clone());
-
     }
 
     fn flush_due(
