@@ -83,6 +83,7 @@ impl ClosureEpisode {
         if self.episode_id.trim().is_empty()
             || self.start_time_ms < self.key.close_time_ms
             || self.end_time_ms <= self.start_time_ms
+            || self.end_time_ms > self.key.open_time_ms
         {
             return Err("invalid closure episode");
         }
@@ -389,6 +390,17 @@ mod tests {
         let mut registry = EpisodeRegistry::default();
         assert_eq!(registry.insert(record), Err("invalid closure episode"));
         assert!(registry.is_empty());
+    }
+
+    #[test]
+    fn closure_episode_cannot_cross_session_open() {
+        let mut record = episode("e-cross-open");
+        record.start_time_ms = 9_000;
+        record.end_time_ms = 10_001;
+        assert_eq!(record.validate(), Err("invalid closure episode"));
+
+        record.end_time_ms = record.key.open_time_ms;
+        assert!(record.validate().is_ok());
     }
 
     #[test]
