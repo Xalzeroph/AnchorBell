@@ -284,9 +284,11 @@ impl LatentStateEstimate {
         };
         let innovation = i128::from(observed_residual_bps) - predicted;
         let filtered = predicted + innovation * gain / 1_000;
-        self.velocity_bps_per_s = (innovation * 1_000 / dt.max(1))
-            .clamp(i128::from(i64::MIN), i128::from(i64::MAX))
-            as i64;
+        if dt > 0 {
+            self.velocity_bps_per_s = (innovation * 1_000 / dt)
+                .clamp(i128::from(i64::MIN), i128::from(i64::MAX))
+                as i64;
+        }
         self.residual_bps = filtered.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
         self.uncertainty_bps =
             ((prior_unc * (1_000 - gain)) / 1_000).clamp(0, i128::from(i64::MAX)) as i64;
@@ -364,6 +366,19 @@ mod tests {
         let mut machine = EvidenceStateMachine::default();
         assert!(!machine.transition(EvidenceState::X4EconomicallyPositive));
         assert!(machine.transition(EvidenceState::X1Observed));
+    }
+
+    #[test]
+    fn simultaneous_latent_update_does_not_invent_velocity() {
+        let mut estimate = LatentStateEstimate {
+            residual_bps: 100,
+            velocity_bps_per_s: 3,
+            uncertainty_bps: 0,
+        };
+        estimate.update(200, 0, 10, 10);
+        assert_eq!(estimate.residual_bps, 150);
+        assert_eq!(estimate.velocity_bps_per_s, 3);
+        assert_eq!(estimate.uncertainty_bps, 5);
     }
 }
 
