@@ -58,13 +58,16 @@ pub struct RuleRegime {
 
 impl RuleRegime {
     pub fn valid_at(&self, timestamp_ms: u64) -> bool {
-        !self.regime_id.is_empty()
-            && !self.venue.is_empty()
+        !self.regime_id.trim().is_empty()
+            && !self.venue.trim().is_empty()
+            && !self.contract_type.trim().is_empty()
             && self.fee_ppm >= 0
             && self.tick_size_ticks > 0
             && self.lot_size > 0
             && timestamp_ms >= self.effective_from_ms
-            && self.effective_to_ms.is_none_or(|end| timestamp_ms < end)
+            && self
+                .effective_to_ms
+                .is_none_or(|end| end > self.effective_from_ms && timestamp_ms < end)
     }
 }
 
@@ -306,6 +309,29 @@ mod tests {
             inverse: false,
         };
         assert_eq!(transform.transform_ticks(7), Some(14));
+    }
+
+    #[test]
+    fn rule_regime_requires_contract_identity_and_valid_interval() {
+        let mut regime = RuleRegime {
+            regime_id: "binance-um-v1".to_owned(),
+            venue: "binance".to_owned(),
+            contract_type: "perpetual".to_owned(),
+            fee_ppm: 200,
+            tick_size_ticks: 1,
+            lot_size: 1,
+            maker_only: true,
+            effective_from_ms: 1_000,
+            effective_to_ms: Some(2_000),
+        };
+        assert!(regime.valid_at(1_500));
+
+        regime.contract_type = "  ".to_owned();
+        assert!(!regime.valid_at(1_500));
+
+        regime.contract_type = "perpetual".to_owned();
+        regime.effective_to_ms = Some(1_000);
+        assert!(!regime.valid_at(1_000));
     }
 
     #[test]
