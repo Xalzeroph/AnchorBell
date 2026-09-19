@@ -32,6 +32,15 @@ pub struct ConservativeTopOfBook;
 
 impl FillModel for ConservativeTopOfBook {
     fn evaluate(&self, quote: MakerQuote, book: TopOfBook) -> FillDecision {
+        if quote.price_ticks <= 0
+            || quote.quantity <= 0
+            || book.bid_price_ticks <= 0
+            || book.ask_price_ticks < book.bid_price_ticks
+            || book.bid_quantity < 0
+            || book.ask_quantity < 0
+        {
+            return FillDecision::NoFill;
+        }
         match quote.side {
             Side::Buy if quote.price_ticks < book.ask_price_ticks => FillDecision::NoFill,
             Side::Sell if quote.price_ticks > book.bid_price_ticks => FillDecision::NoFill,
@@ -83,5 +92,38 @@ mod tests {
             },
         );
         assert_eq!(decision, FillDecision::Fill { quantity: 2 });
+    }
+
+    #[test]
+    fn conservative_model_rejects_invalid_fill_inputs() {
+        let book = TopOfBook {
+            bid_price_ticks: 100,
+            ask_price_ticks: 101,
+            bid_quantity: 2,
+            ask_quantity: 3,
+        };
+        let decision = ConservativeTopOfBook.evaluate(
+            MakerQuote {
+                side: Side::Buy,
+                price_ticks: 101,
+                quantity: -1,
+            },
+            book,
+        );
+        assert_eq!(decision, FillDecision::NoFill);
+
+        let crossed_book = TopOfBook {
+            ask_price_ticks: 99,
+            ..book
+        };
+        let decision = ConservativeTopOfBook.evaluate(
+            MakerQuote {
+                side: Side::Buy,
+                price_ticks: 101,
+                quantity: 1,
+            },
+            crossed_book,
+        );
+        assert_eq!(decision, FillDecision::NoFill);
     }
 }
