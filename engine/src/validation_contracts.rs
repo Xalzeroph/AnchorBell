@@ -184,8 +184,8 @@ impl OfflineLabeledObservation {
     pub fn validate(&self) -> Result<(), &'static str> {
         self.observation.validate()?;
         self.label.validate()?;
-        if self.label.known_at_ms < self.observation.valid_time_ms {
-            return Err("label known time precedes observation time");
+        if self.label.known_at_ms < self.observation.received_at_ms {
+            return Err("label known time precedes observation receipt");
         }
         Ok(())
     }
@@ -378,6 +378,28 @@ mod tests {
         assert!(OfflineLabeledObservation { observation, label }
             .validate()
             .is_ok());
+    }
+
+    #[test]
+    fn future_label_cannot_precede_observation_receipt() {
+        let observation = OnlineObservation {
+            symbol: "CXMTUSDT".to_owned(),
+            valid_time_ms: 2_000,
+            received_at_ms: 10_002,
+            price_ticks: 98_000,
+            index_ticks: 98_100,
+            anchor_ticks: 100_000,
+        };
+        let label = OpeningLabel {
+            valid_time_ms: 10_000,
+            known_at_ms: 10_001,
+            opening_reference_ticks: 101_000,
+            first_trade_ticks: 101_100,
+        };
+        assert_eq!(
+            OfflineLabeledObservation { observation, label }.validate(),
+            Err("label known time precedes observation receipt")
+        );
     }
 
     #[test]
