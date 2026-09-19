@@ -84,7 +84,7 @@ struct QuoteState {
     bid: Option<i64>,
     ask: Option<i64>,
     mark: Option<MarkPrice>,
-    event_time_ms: u64,
+    book_event_time_ms: u64,
 }
 
 pub struct EvidenceAccumulator {
@@ -164,6 +164,14 @@ impl EvidenceAccumulator {
         let Some(quote) = self.quotes.get(&symbol) else {
             return Vec::new();
         };
+        if quote.book_event_time_ms > now
+            || quote
+                .mark
+                .as_ref()
+                .is_some_and(|mark| mark.event_time_ms > now)
+        {
+            return Vec::new();
+        }
         let (Some(bid), Some(ask), Some(index_ticks)) = (
             quote.bid,
             quote.ask,
@@ -204,7 +212,7 @@ impl EvidenceAccumulator {
             .or_default();
         quote.bid = Some(book.bid_price.0);
         quote.ask = Some(book.ask_price.0);
-        quote.event_time_ms = quote.event_time_ms.max(book.event_time_ms);
+        quote.book_event_time_ms = quote.book_event_time_ms.max(book.event_time_ms);
     }
 
     fn update_mark(&mut self, mark: &MarkPrice) {
@@ -213,7 +221,6 @@ impl EvidenceAccumulator {
             .entry(mark.symbol.to_ascii_uppercase())
             .or_default();
         quote.mark = Some(mark.clone());
-        quote.event_time_ms = quote.event_time_ms.max(mark.event_time_ms);
     }
 
     fn flush_due(
@@ -355,6 +362,7 @@ fn basis_bps(value: i64, reference: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::strategy::{PriceTicks, Quantity};
 
     #[test]
     fn signed_improvement_is_positive_when_residual_converges() {
@@ -364,6 +372,49 @@ mod tests {
             100
         );
     }
+    #[test]
+    fn evidence_rejects_future_mark_data_in_a_past_book_event() {
+        let mut accumulator = EvidenceAccumulator::new(EvidenceConfig::default());
+        let mut anchors = BTreeMap::new();
+        anchors.insert(
+            "CXMTUSDT".to_owned(),
+            AnchorSnapshot {
+                close_price_ticks: 100,
+                observed_at_ms: 900,
+                valid_until_ms: 0,
+            },
+        );
+        accumulator.quotes.insert(
+            "CXMTUSDT".to_owned(),
+            QuoteState {
+                bid: Some(100),
+                ask: Some(102),
+                mark: Some(MarkPrice {
+                    symbol: "CXMTUSDT".to_owned(),
+                    event_time_ms: 2_000,
+                    mark_price: PriceTicks(101),
+                    index_price: PriceTicks(100),
+                    next_funding_time_ms: 3_000,
+                    latest_funding_rate_e8: None,
+                }),
+                book_event_time_ms: 900,
+            },
+        );
+
+        let event = BinanceMarketEvent::BookTicker(BookTicker {
+            symbol: "CXMTUSDT".to_owned(),
+            event_time_ms: 1_000,
+            transaction_time_ms: 1_000,
+            update_id: 1,
+            bid_price: PriceTicks(100),
+            bid_quantity: Quantity(1),
+            ask_price: PriceTicks(102),
+            ask_quantity: Quantity(1),
+        });
+        assert!(accumulator.observe(&event, 1_000, &anchors).is_empty());
+        assert_eq!(accumulator.summary().eligible_observations, 0);
+    }
+
     #[test]
     fn evidence_requires_authoritative_anchor_before_claiming_observational_status() {
         let mut accumulator = EvidenceAccumulator::new(EvidenceConfig::default());
