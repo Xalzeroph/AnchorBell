@@ -139,6 +139,14 @@ pub enum DataError {
         previous_ms: i64,
         current_ms: i64,
     },
+    NonMonotonicIdentifier {
+        previous: i64,
+        current: i64,
+    },
+    OverlappingAggregateTradeRange {
+        previous_last: i64,
+        current_first: i64,
+    },
 }
 
 impl From<io::Error> for DataError {
@@ -298,9 +306,19 @@ pub fn summarize_klines<R: BufRead>(reader: R) -> Result<HistoricalFileSummary, 
 
 pub fn summarize_trades<R: BufRead>(reader: R) -> Result<HistoricalFileSummary, DataError> {
     let mut summary = HistoricalFileSummary::default();
+    let mut previous_trade_id = None;
     for line in reader.lines() {
         if let Some(row) = parse_trade_row(&line?)? {
+            if let Some(previous) = previous_trade_id {
+                if row.trade_id <= previous {
+                    return Err(DataError::NonMonotonicIdentifier {
+                        previous,
+                        current: row.trade_id,
+                    });
+                }
+            }
             summary.record(row.time_ms, true)?;
+            previous_trade_id = Some(row.trade_id);
         }
     }
     summary.require_non_empty()
@@ -308,9 +326,29 @@ pub fn summarize_trades<R: BufRead>(reader: R) -> Result<HistoricalFileSummary, 
 
 pub fn summarize_agg_trades<R: BufRead>(reader: R) -> Result<HistoricalFileSummary, DataError> {
     let mut summary = HistoricalFileSummary::default();
+    let mut previous_aggregate_trade_id = None;
+    let mut previous_last_trade_id = None;
     for line in reader.lines() {
         if let Some(row) = parse_agg_trade_row(&line?)? {
+            if let Some(previous) = previous_aggregate_trade_id {
+                if row.aggregate_trade_id <= previous {
+                    return Err(DataError::NonMonotonicIdentifier {
+                        previous,
+                        current: row.aggregate_trade_id,
+                    });
+                }
+            }
+            if let Some(previous_last) = previous_last_trade_id {
+                if row.first_trade_id <= previous_last {
+                    return Err(DataError::OverlappingAggregateTradeRange {
+                        previous_last,
+                        current_first: row.first_trade_id,
+                    });
+                }
+            }
             summary.record(row.time_ms, true)?;
+            previous_aggregate_trade_id = Some(row.aggregate_trade_id);
+            previous_last_trade_id = Some(row.last_trade_id);
         }
     }
     summary.require_non_empty()
@@ -408,6 +446,48 @@ mod tests {
             Err(DataError::NonMonotonicTimestamp {
                 previous_ms: 2000,
                 current_ms: 1000,
+            })
+        );
+    }
+
+    #[test]
+    fn trade_summaries_reject_duplicate_or_reversing_identifiers() {
+        let duplicate = "1,12.3,4,49.2,1000,true\n1,12.4,5,62,1000,false\n";
+        assert_eq!(
+            summarize_trades(Cursor::new(duplicate)),
+            Err(DataError::NonMonotonicIdentifier {
+                previous: 1,
+                current: 1,
+            })
+        );
+
+        let reversing = "2,12.3,4,49.2,1000,true\n1,12.4,5,62,1001,false\n";
+        assert_eq!(
+            summarize_trades(Cursor::new(reversing)),
+            Err(DataError::NonMonotonicIdentifier {
+                previous: 2,
+                current: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn aggregate_trade_summaries_reject_duplicate_ids_and_overlapping_ranges() {
+        let duplicate_id = "1,12.3,4,1,2,1000,true\n1,12.4,5,3,4,1000,false\n";
+        assert_eq!(
+            summarize_agg_trades(Cursor::new(duplicate_id)),
+            Err(DataError::NonMonotonicIdentifier {
+                previous: 1,
+                current: 1,
+            })
+        );
+
+        let overlapping_range = "1,12.3,4,1,3,1000,true\n2,12.4,5,3,4,1000,false\n";
+        assert_eq!(
+            summarize_agg_trades(Cursor::new(overlapping_range)),
+            Err(DataError::OverlappingAggregateTradeRange {
+                previous_last: 3,
+                current_first: 3,
             })
         );
     }
