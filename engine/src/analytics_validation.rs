@@ -393,7 +393,9 @@ pub fn classify_price_discovery(
     let opening_gap_bps = opening_reference_ticks
         .filter(|value| *value > 0 && anchor_ticks > 0)
         .map(|value| (i128::from(value - anchor_ticks) * 10_000 / i128::from(anchor_ticks)) as i64);
-    let label = if anchor_ticks <= 0 {
+    let invalid_label = opening_reference_ticks.is_some_and(|value| value <= 0)
+        || first_trade_ticks.is_some_and(|value| value <= 0);
+    let label = if anchor_ticks <= 0 || invalid_label {
         MethodAvailability::Indeterminate
     } else if opening_reference_ticks.is_some() && first_trade_ticks.is_some() {
         MethodAvailability::Available
@@ -851,6 +853,14 @@ mod method_tests {
         let observation = classify_price_discovery("X", 100, Some(102), Some(103));
         assert_eq!(observation.label, MethodAvailability::Available);
         assert_eq!(observation.opening_gap_bps, Some(200));
+    }
+
+    #[test]
+    fn price_discovery_rejects_non_positive_labels() {
+        for (opening, first_trade) in [(Some(0), Some(103)), (Some(102), Some(-1))] {
+            let observation = classify_price_discovery("X", 100, opening, first_trade);
+            assert_eq!(observation.label, MethodAvailability::Indeterminate);
+        }
     }
 
     #[test]
