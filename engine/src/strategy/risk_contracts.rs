@@ -362,19 +362,19 @@ pub struct ModelEvidence {
     pub calibration_end_ms: u64,
     pub sample_count: u64,
     pub confidence: ConfidenceInterval,
-    pub data_age_ms: u64,
     pub drift_detected: bool,
 }
 
 impl ModelEvidence {
     pub fn is_eligible(&self, now_ms: u64, max_data_age_ms: u64) -> bool {
-        !self.dataset_digest.is_empty()
-            && !self.model_version.is_empty()
+        !self.dataset_digest.trim().is_empty()
+            && !self.model_version.trim().is_empty()
             && self.calibration_start_ms < self.calibration_end_ms
-            && self.sample_count > 0
-            && self.data_age_ms <= max_data_age_ms
-            && !self.drift_detected
             && self.calibration_end_ms <= now_ms
+            && now_ms - self.calibration_end_ms <= max_data_age_ms
+            && self.sample_count > 0
+            && self.sample_count == self.confidence.sample_count
+            && !self.drift_detected
     }
 }
 
@@ -421,15 +421,26 @@ mod tests {
         let evidence = ModelEvidence {
             dataset_digest: "sha256:dataset".into(),
             model_version: "threshold-v1".into(),
-            calibration_start_ms: 1,
-            calibration_end_ms: 2,
+            calibration_start_ms: 100,
+            calibration_end_ms: 200,
             sample_count: 10,
             confidence,
-            data_age_ms: 100,
             drift_detected: false,
         };
-        assert!(evidence.is_eligible(3, 1_000));
-        assert!(!evidence.is_eligible(3, 99));
+
+        assert!(evidence.is_eligible(250, 50));
+        assert!(!evidence.is_eligible(251, 50));
+        assert!(!ModelEvidence {
+            sample_count: 11,
+            ..evidence.clone()
+        }
+        .is_eligible(250, 50));
+        assert!(!ModelEvidence {
+            dataset_digest: "   ".into(),
+            ..evidence.clone()
+        }
+        .is_eligible(250, 50));
+        assert!(!evidence.is_eligible(199, 50));
         assert_eq!(DataQualityStatus::Unknown, DataQualityStatus::Unknown);
     }
 
