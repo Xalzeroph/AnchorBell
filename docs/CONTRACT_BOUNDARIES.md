@@ -36,3 +36,10 @@ model, but it must not silently become a production prior during cold start.
 
 A change that crosses more than one boundary should expose an explicit typed
 contract rather than reaching across modules through shared mutable state.
+## Cold-start contract
+
+The fixed M0 policy is a deliberately ungated calibration baseline. Adaptive
+production policies must first observe a causal in-run market window before
+using volatility, spread, or residual priors for entry. Historical data can
+validate a declared policy, but it cannot silently authorize live risk during
+cold start.
