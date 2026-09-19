@@ -491,9 +491,12 @@ pub fn evaluate_post_fill_edge(
         (i128::from(fill_ticks - anchor_ticks) * 10_000 / i128::from(fill_ticks)) as i64
     };
     let net = gross.saturating_sub(fee_bps).saturating_sub(funding_bps);
-    let adverse = markouts
+    let valid_markouts = markouts
         .iter()
-        .filter(|point| point.mark_ticks > 0)
+        .filter(|point| point.horizon_ms > 0 && point.mark_ticks > 0)
+        .collect::<Vec<_>>();
+    let adverse = valid_markouts
+        .iter()
         .map(|point| {
             let move_bps = if buy_side {
                 (i128::from(point.mark_ticks - fill_ticks) * 10_000 / i128::from(fill_ticks)) as i64
@@ -502,13 +505,13 @@ pub fn evaluate_post_fill_edge(
             };
             -move_bps
         })
-        .min();
+        .max();
     PostFillEdgeResult {
         gross_edge_bps: Some(gross),
         net_edge_bps: Some(net),
         adverse_selection_bps: adverse,
-        markout_samples: markouts.len() as u64,
-        availability: if markouts.is_empty() {
+        markout_samples: valid_markouts.len() as u64,
+        availability: if valid_markouts.is_empty() {
             MethodAvailability::Indeterminate
         } else {
             MethodAvailability::Available
@@ -865,6 +868,53 @@ mod method_tests {
         );
         assert_eq!(result.net_edge_bps, Some(193));
         assert_eq!(result.markout_samples, 1);
+    }
+
+    #[test]
+    fn post_fill_edge_counts_valid_markouts_and_keeps_worst_adverse_move() {
+        let result = evaluate_post_fill_edge(
+            true,
+            100,
+            102,
+            5,
+            2,
+            &[
+                MarkoutPoint {
+                    horizon_ms: 0,
+                    mark_ticks: 90,
+                },
+                MarkoutPoint {
+                    horizon_ms: 1_000,
+                    mark_ticks: 110,
+                },
+                MarkoutPoint {
+                    horizon_ms: 5_000,
+                    mark_ticks: 90,
+                },
+                MarkoutPoint {
+                    horizon_ms: 10_000,
+                    mark_ticks: 0,
+                },
+            ],
+        );
+        assert_eq!(result.markout_samples, 2);
+        assert_eq!(result.adverse_selection_bps, Some(1_000));
+        assert_eq!(result.availability, MethodAvailability::Available);
+
+        let invalid = evaluate_post_fill_edge(
+            true,
+            100,
+            102,
+            5,
+            2,
+            &[MarkoutPoint {
+                horizon_ms: 0,
+                mark_ticks: 90,
+            }],
+        );
+        assert_eq!(invalid.markout_samples, 0);
+        assert_eq!(invalid.adverse_selection_bps, None);
+        assert_eq!(invalid.availability, MethodAvailability::Indeterminate);
     }
 
     #[test]
