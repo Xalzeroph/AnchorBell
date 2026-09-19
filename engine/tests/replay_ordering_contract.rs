@@ -1,6 +1,4 @@
-use anchorbell_engine::replay::{
-    EventReplay, HistoricalMarketEvent, ReplayError, ReplaySink,
-};
+use anchorbell_engine::replay::{EventReplay, HistoricalMarketEvent, ReplayError, ReplaySink};
 
 struct Counter(usize);
 
