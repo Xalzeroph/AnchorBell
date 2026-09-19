@@ -124,7 +124,9 @@ pub enum DataError {
         actual: usize,
     },
     InvalidInteger,
+    InvalidDecimal,
     InvalidBoolean,
+    InvalidMarketData,
     NonMonotonicTimestamp {
         previous_ms: i64,
         current_ms: i64,
@@ -149,6 +151,17 @@ fn integer(value: &str) -> Result<i64, DataError> {
     value.trim().parse().map_err(|_| DataError::InvalidInteger)
 }
 
+fn finite_decimal(value: &str) -> Result<f64, DataError> {
+    let parsed = value
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| DataError::InvalidDecimal)?;
+    if !parsed.is_finite() {
+        return Err(DataError::InvalidDecimal);
+    }
+    Ok(parsed)
+}
+
 fn boolean(value: &str) -> Result<bool, DataError> {
     match value.trim().to_ascii_lowercase().as_str() {
         "true" | "1" => Ok(true),
@@ -167,14 +180,35 @@ pub fn parse_kline_row(line: &str) -> Result<Option<KlineRow>, DataError> {
             actual: values.len(),
         });
     }
+    let open_time_ms = integer(values[0])?;
+    let open = finite_decimal(values[1])?;
+    let high = finite_decimal(values[2])?;
+    let low = finite_decimal(values[3])?;
+    let close = finite_decimal(values[4])?;
+    let volume = finite_decimal(values[5])?;
+    let close_time_ms = integer(values[6])?;
+    if open_time_ms < 0
+        || close_time_ms < open_time_ms
+        || open <= 0.0
+        || high <= 0.0
+        || low <= 0.0
+        || close <= 0.0
+        || volume < 0.0
+        || low > open
+        || low > close
+        || high < open
+        || high < close
+    {
+        return Err(DataError::InvalidMarketData);
+    }
     Ok(Some(KlineRow {
-        open_time_ms: integer(values[0])?,
+        open_time_ms,
         open: values[1].to_owned(),
         high: values[2].to_owned(),
         low: values[3].to_owned(),
         close: values[4].to_owned(),
         volume: values[5].to_owned(),
-        close_time_ms: integer(values[6])?,
+        close_time_ms,
     }))
 }
 
@@ -189,12 +223,20 @@ pub fn parse_trade_row(line: &str) -> Result<Option<TradeRow>, DataError> {
             actual: values.len(),
         });
     }
+    let trade_id = integer(values[0])?;
+    let price = finite_decimal(values[1])?;
+    let quantity = finite_decimal(values[2])?;
+    let quote_quantity = finite_decimal(values[3])?;
+    let time_ms = integer(values[4])?;
+    if trade_id < 0 || price <= 0.0 || quantity <= 0.0 || quote_quantity <= 0.0 || time_ms < 0 {
+        return Err(DataError::InvalidMarketData);
+    }
     Ok(Some(TradeRow {
-        trade_id: integer(values[0])?,
+        trade_id,
         price: values[1].to_owned(),
         quantity: values[2].to_owned(),
         quote_quantity: values[3].to_owned(),
-        time_ms: integer(values[4])?,
+        time_ms,
         buyer_maker: boolean(values[5])?,
     }))
 }
@@ -210,13 +252,28 @@ pub fn parse_agg_trade_row(line: &str) -> Result<Option<AggTradeRow>, DataError>
             actual: values.len(),
         });
     }
+    let aggregate_trade_id = integer(values[0])?;
+    let price = finite_decimal(values[1])?;
+    let quantity = finite_decimal(values[2])?;
+    let first_trade_id = integer(values[3])?;
+    let last_trade_id = integer(values[4])?;
+    let time_ms = integer(values[5])?;
+    if aggregate_trade_id < 0
+        || price <= 0.0
+        || quantity <= 0.0
+        || first_trade_id < 0
+        || last_trade_id < first_trade_id
+        || time_ms < 0
+    {
+        return Err(DataError::InvalidMarketData);
+    }
     Ok(Some(AggTradeRow {
-        aggregate_trade_id: integer(values[0])?,
+        aggregate_trade_id,
         price: values[1].to_owned(),
         quantity: values[2].to_owned(),
-        first_trade_id: integer(values[3])?,
-        last_trade_id: integer(values[4])?,
-        time_ms: integer(values[5])?,
+        first_trade_id,
+        last_trade_id,
+        time_ms,
         buyer_maker: boolean(values[6])?,
     }))
 }
@@ -333,6 +390,38 @@ mod tests {
             .unwrap();
         assert_eq!(agg.aggregate_trade_id, 8);
         assert!(!agg.buyer_maker);
+    }
+
+    #[test]
+    fn rejects_non_finite_or_impossible_market_rows() {
+        assert_eq!(
+            parse_kline_row("1000,NaN,2,0.5,1.5,10,1999"),
+            Err(DataError::InvalidDecimal)
+        );
+        assert_eq!(
+            parse_kline_row("1000,1,2,0.5,3,10,1999"),
+            Err(DataError::InvalidMarketData)
+        );
+        assert_eq!(
+            parse_kline_row("1000,1,2,0.5,1.5,-1,1999"),
+            Err(DataError::InvalidMarketData)
+        );
+        assert_eq!(
+            parse_kline_row("1000,1,2,0.5,1.5,10,999"),
+            Err(DataError::InvalidMarketData)
+        );
+        assert_eq!(
+            parse_trade_row("1,12.3,0,0,1000,true"),
+            Err(DataError::InvalidMarketData)
+        );
+        assert_eq!(
+            parse_trade_row("1,12.3,4,49.2,-1,true"),
+            Err(DataError::InvalidMarketData)
+        );
+        assert_eq!(
+            parse_agg_trade_row("8,12.3,4,9,7,1000,false"),
+            Err(DataError::InvalidMarketData)
+        );
     }
 
     #[test]
