@@ -389,7 +389,7 @@ fn main() {
             environment,
             symbols,
             anchors,
-            index_anchor_conversions: None,
+            index_anchor_conversions: BTreeMap::new(),
             entry_threshold_bps: profile.entry_threshold_bps,
             threshold_scale_ppm: profile.threshold_scale_ppm,
             max_position: profile.max_position,
