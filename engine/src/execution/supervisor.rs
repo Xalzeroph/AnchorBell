@@ -777,7 +777,10 @@ mod tests {
             .find(|gate| gate.name == "funding")
             .expect("funding gate must be audited");
         assert!(!funding_gate.passed);
-        assert_eq!(funding_gate.reason, "funding unknown or inside flatten window");
+        assert_eq!(
+            funding_gate.reason,
+            "funding unknown or inside flatten window"
+        );
     }
 
     #[test]
