@@ -285,9 +285,8 @@ impl LatentStateEstimate {
         let innovation = i128::from(observed_residual_bps) - predicted;
         let filtered = predicted + innovation * gain / 1_000;
         if dt > 0 {
-            self.velocity_bps_per_s = (innovation * 1_000 / dt)
-                .clamp(i128::from(i64::MIN), i128::from(i64::MAX))
-                as i64;
+            self.velocity_bps_per_s =
+                (innovation * 1_000 / dt).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
         }
         self.residual_bps = filtered.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
         self.uncertainty_bps =
