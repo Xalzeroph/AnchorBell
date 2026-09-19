@@ -313,8 +313,7 @@ mod tests {
             })
         );
 
-        let reversing_agg =
-            "1,12.3,4,1,1,2000,true\n2,12.4,5,2,2,1000,false\n";
+        let reversing_agg = "1,12.3,4,1,1,2000,true\n2,12.4,5,2,2,1000,false\n";
         assert_eq!(
             summarize_agg_trades(Cursor::new(reversing_agg)),
             Err(DataError::NonMonotonicTimestamp {
