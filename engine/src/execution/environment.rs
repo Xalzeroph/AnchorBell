@@ -134,6 +134,16 @@ impl BinanceRuntimeConfig {
         {
             return Err("Binance runtime configuration contains missing or zero values");
         }
+        if self.operational.default_funding_flatten_lead_ms == 0
+            || self.operational.default_maker_flatten_horizon_ms == 0
+            || self.operational.default_funding_flatten_horizon_ms == 0
+            || self.operational.default_inventory_skew_bps < 0
+            || self.operational.default_deadline_risk_bps < 0
+        {
+            return Err(
+                "Binance operational risk defaults require positive timing horizons and non-negative basis-point penalties",
+            );
+        }
         Ok(())
     }
 }
@@ -180,6 +190,36 @@ mod tests {
         );
         assert_ne!(testnet.rest_base, production.rest_base);
         assert_ne!(testnet.market_ws_base, production.market_ws_base);
+    }
+
+    #[test]
+    fn runtime_config_rejects_invalid_operational_risk_defaults() {
+        let base: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../config/anchorbell-binance-runtime.json"
+        )))
+        .unwrap();
+        let invalid_values = [
+            ("default_funding_flatten_lead_ms", serde_json::json!(0)),
+            ("default_maker_flatten_horizon_ms", serde_json::json!(0)),
+            ("default_funding_flatten_horizon_ms", serde_json::json!(0)),
+            ("default_inventory_skew_bps", serde_json::json!(-1)),
+            ("default_deadline_risk_bps", serde_json::json!(-1)),
+        ];
+
+        for (field, invalid_value) in invalid_values {
+            let mut value = base.clone();
+            value["operational"][field] = invalid_value;
+            let config: BinanceRuntimeConfig = serde_json::from_value(value).unwrap();
+
+            assert_eq!(
+                config.validate(),
+                Err(
+                    "Binance operational risk defaults require positive timing horizons and non-negative basis-point penalties"
+                ),
+                "{field} must fail closed"
+            );
+        }
     }
 
     #[test]
