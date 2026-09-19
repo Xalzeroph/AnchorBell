@@ -250,7 +250,7 @@ pub struct HypothesisGate {
 }
 
 pub fn adjudicate_hypotheses(gate: HypothesisGate) -> ValidationVerdict {
-    if !gate.labels_complete || matches!(gate.falsification, FalsificationStatus::Failed) {
+    if !gate.labels_complete || !matches!(gate.falsification, FalsificationStatus::Passed) {
         return ValidationVerdict::Inconclusive;
     }
     if !gate.h_r_supported {
@@ -424,5 +424,25 @@ mod tests {
             adjudicate_hypotheses(gate),
             ValidationVerdict::EconomicallyTradable
         );
+    }
+
+    #[test]
+    fn verdict_requires_completed_falsification() {
+        for falsification in [
+            FalsificationStatus::NotRun,
+            FalsificationStatus::Inconclusive,
+            FalsificationStatus::Failed,
+        ] {
+            let gate = HypothesisGate {
+                labels_complete: true,
+                h_r_supported: true,
+                h_m_supported: true,
+                h_d_information_state: false,
+                h_e_positive: true,
+                h_s_survives: true,
+                falsification,
+            };
+            assert_eq!(adjudicate_hypotheses(gate), ValidationVerdict::Inconclusive);
+        }
     }
 }
