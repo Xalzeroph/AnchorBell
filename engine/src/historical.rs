@@ -245,7 +245,7 @@ pub fn summarize_agg_trades<R: BufRead>(reader: R) -> Result<HistoricalFileSumma
     let mut summary = HistoricalFileSummary::default();
     for line in reader.lines() {
         if let Some(row) = parse_agg_trade_row(&line?)? {
-            summary.record(row.time_ms);
+            summary.record(row.time_ms, true)?;
         }
     }
     Ok(summary)
