@@ -82,7 +82,7 @@ impl ClosureEpisode {
         self.key.validate()?;
         if self.episode_id.trim().is_empty()
             || self.start_time_ms < self.key.close_time_ms
-            || self.end_time_ms < self.start_time_ms
+            || self.end_time_ms <= self.start_time_ms
         {
             return Err("invalid closure episode");
         }
@@ -378,6 +378,17 @@ mod tests {
         assert!(registry.insert(episode("e-1")).is_err());
         registry.seal();
         assert!(registry.insert(episode("e-2")).is_err());
+    }
+
+    #[test]
+    fn closure_episode_requires_positive_duration() {
+        let mut record = episode("e-zero");
+        record.end_time_ms = record.start_time_ms;
+        assert_eq!(record.validate(), Err("invalid closure episode"));
+
+        let mut registry = EpisodeRegistry::default();
+        assert_eq!(registry.insert(record), Err("invalid closure episode"));
+        assert!(registry.is_empty());
     }
 
     #[test]
