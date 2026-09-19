@@ -519,7 +519,11 @@ pub fn self_excluded_lob_probe(input: MakerProbeInput) -> MakerProbeResult {
         .ask_quantity
         .saturating_sub(input.own_ask_quantity.max(0));
     let mid_ticks = if input.bid_ticks > 0 && input.ask_ticks >= input.bid_ticks {
-        Some(input.bid_ticks.saturating_add(input.ask_ticks) / 2)
+        Some(
+            ((i128::from(input.bid_ticks) + i128::from(input.ask_ticks)) / 2)
+                .try_into()
+                .expect("midpoint of positive i64 prices fits i64"),
+        )
     } else {
         None
     };
@@ -993,6 +997,20 @@ mod method_tests {
             let result = self_excluded_lob_probe(input);
             assert_eq!(result.availability, MethodAvailability::Indeterminate);
         }
+    }
+
+    #[test]
+    fn maker_probe_midpoint_does_not_saturate_large_prices() {
+        let result = self_excluded_lob_probe(MakerProbeInput {
+            bid_ticks: i64::MAX - 2,
+            ask_ticks: i64::MAX,
+            bid_quantity: 10,
+            ask_quantity: 10,
+            own_bid_quantity: 0,
+            own_ask_quantity: 0,
+        });
+        assert_eq!(result.mid_ticks, Some(i64::MAX - 1));
+        assert_eq!(result.availability, MethodAvailability::Available);
     }
 
     #[test]
