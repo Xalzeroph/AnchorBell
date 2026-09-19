@@ -1,6 +1,5 @@
 use anchorbell_engine::validation_contracts::{
-    EconomicEdgeBound, EpisodeRegistry, PreregistrationManifest,
-    VALIDATION_CONTRACT_SCHEMA_VERSION,
+    EconomicEdgeBound, EpisodeRegistry, PreregistrationManifest, VALIDATION_CONTRACT_SCHEMA_VERSION,
 };
 
 #[test]
