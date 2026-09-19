@@ -635,7 +635,8 @@ pub fn evaluate_survival(
         observations: equity_path.len() as u64,
         terminal_equity_bps: terminal,
         max_drawdown_bps: max_drawdown,
-        ruin: equity_path.iter().any(|value| *value <= ruin_floor_bps),
+        ruin: initial_equity_bps <= ruin_floor_bps
+            || equity_path.iter().any(|value| *value <= ruin_floor_bps),
         availability: MethodAvailability::Available,
     }
 }
@@ -918,6 +919,14 @@ mod method_tests {
         );
         assert_eq!(result.net_edge_bps, Some(193));
         assert_eq!(result.markout_samples, 1);
+    }
+
+    #[test]
+    fn survival_detects_ruin_at_initial_observation() {
+        let summary = evaluate_survival(100, &[150, 160], 100);
+        assert!(summary.ruin);
+        assert_eq!(summary.terminal_equity_bps, 160);
+        assert_eq!(summary.availability, MethodAvailability::Available);
     }
 
     #[test]
