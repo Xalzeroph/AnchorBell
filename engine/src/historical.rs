@@ -94,10 +94,21 @@ pub struct HistoricalFileSummary {
 }
 
 impl HistoricalFileSummary {
-    fn record(&mut self, timestamp_ms: i64) {
+    fn record(&mut self, timestamp_ms: i64, allow_equal: bool) -> Result<(), DataError> {
+        if let Some(previous_ms) = self.last_timestamp_ms {
+            let is_out_of_order =
+                timestamp_ms < previous_ms || (!allow_equal && timestamp_ms == previous_ms);
+            if is_out_of_order {
+                return Err(DataError::NonMonotonicTimestamp {
+                    previous_ms,
+                    current_ms: timestamp_ms,
+                });
+            }
+        }
         self.row_count = self.row_count.saturating_add(1);
         self.first_timestamp_ms.get_or_insert(timestamp_ms);
         self.last_timestamp_ms = Some(timestamp_ms);
+        Ok(())
     }
 }
 
@@ -114,6 +125,10 @@ pub enum DataError {
     },
     InvalidInteger,
     InvalidBoolean,
+    NonMonotonicTimestamp {
+        previous_ms: i64,
+        current_ms: i64,
+    },
 }
 
 impl From<io::Error> for DataError {
@@ -210,7 +225,7 @@ pub fn summarize_klines<R: BufRead>(reader: R) -> Result<HistoricalFileSummary, 
     let mut summary = HistoricalFileSummary::default();
     for line in reader.lines() {
         if let Some(row) = parse_kline_row(&line?)? {
-            summary.record(row.open_time_ms);
+            summary.record(row.open_time_ms, false)?;
         }
     }
     Ok(summary)
@@ -220,7 +235,7 @@ pub fn summarize_trades<R: BufRead>(reader: R) -> Result<HistoricalFileSummary, 
     let mut summary = HistoricalFileSummary::default();
     for line in reader.lines() {
         if let Some(row) = parse_trade_row(&line?)? {
-            summary.record(row.time_ms);
+            summary.record(row.time_ms, true)?;
         }
     }
     Ok(summary)
@@ -256,6 +271,57 @@ mod tests {
         assert_eq!(summary.row_count, 2);
         assert_eq!(summary.first_timestamp_ms, Some(1000));
         assert_eq!(summary.last_timestamp_ms, Some(2000));
+    }
+
+    #[test]
+    fn rejects_duplicate_or_reversing_kline_open_times() {
+        let duplicate = "1000,1,2,0.5,1.5,10,1999\n1000,1.5,3,1,2,20,1999\n";
+        assert_eq!(
+            summarize_klines(Cursor::new(duplicate)),
+            Err(DataError::NonMonotonicTimestamp {
+                previous_ms: 1000,
+                current_ms: 1000,
+            })
+        );
+
+        let reversing = "2000,1,2,0.5,1.5,10,2999\n1000,1.5,3,1,2,20,1999\n";
+        assert_eq!(
+            summarize_klines(Cursor::new(reversing)),
+            Err(DataError::NonMonotonicTimestamp {
+                previous_ms: 2000,
+                current_ms: 1000,
+            })
+        );
+    }
+
+    #[test]
+    fn trade_summaries_allow_same_millisecond_but_reject_time_reversal() {
+        let same_millisecond = "1,12.3,4,49.2,1000,true\n2,12.4,5,62,1000,false\n";
+        assert_eq!(
+            summarize_trades(Cursor::new(same_millisecond))
+                .unwrap()
+                .row_count,
+            2
+        );
+
+        let reversing = "1,12.3,4,49.2,2000,true\n2,12.4,5,62,1000,false\n";
+        assert_eq!(
+            summarize_trades(Cursor::new(reversing)),
+            Err(DataError::NonMonotonicTimestamp {
+                previous_ms: 2000,
+                current_ms: 1000,
+            })
+        );
+
+        let reversing_agg =
+            "1,12.3,4,1,1,2000,true\n2,12.4,5,2,2,1000,false\n";
+        assert_eq!(
+            summarize_agg_trades(Cursor::new(reversing_agg)),
+            Err(DataError::NonMonotonicTimestamp {
+                previous_ms: 2000,
+                current_ms: 1000,
+            })
+        );
     }
 
     #[test]
