@@ -145,6 +145,9 @@ pub fn decide(
     if !input.remote_state_known {
         return AdaptiveTakerDecision::Hold(TakerBlockReason::UnknownRemoteState);
     }
+    if input.maker_remaining_quantity < 0 || input.volatility_bps < 0 {
+        return AdaptiveTakerDecision::Hold(TakerBlockReason::NoSafeQuantity);
+    }
     if !input.anchor_valid || input.market_age_ms > policy.safety_buffer_ms.saturating_mul(5) {
         return AdaptiveTakerDecision::Hold(TakerBlockReason::StaleMarket);
     }
@@ -333,6 +336,22 @@ mod tests {
         assert_eq!(
             decide(policy(), value),
             AdaptiveTakerDecision::Hold(TakerBlockReason::Cooldown)
+        );
+    }
+
+    #[test]
+    fn negative_quantity_or_volatility_evidence_fails_closed() {
+        let mut value = input();
+        value.maker_remaining_quantity = -1;
+        assert_eq!(
+            decide(policy(), value),
+            AdaptiveTakerDecision::Hold(TakerBlockReason::NoSafeQuantity)
+        );
+        value = input();
+        value.volatility_bps = -1;
+        assert_eq!(
+            decide(policy(), value),
+            AdaptiveTakerDecision::Hold(TakerBlockReason::NoSafeQuantity)
         );
     }
 }
