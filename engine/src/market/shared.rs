@@ -36,10 +36,23 @@ impl SharedMarketDataPlane {
     }
 
     pub async fn publish(&self, snapshot: MarketSnapshot) {
-        self.snapshots
-            .write()
-            .await
-            .insert(snapshot.symbol.to_ascii_uppercase(), snapshot.clone());
+        if snapshot.symbol.trim().is_empty()
+            || snapshot.symbol.trim() != snapshot.symbol
+            || snapshot.observed_at_ms == 0
+            || snapshot.event_time_ms == 0
+            || snapshot.event_time_ms < snapshot.observed_at_ms
+        {
+            return;
+        }
+        let key = snapshot.symbol.to_ascii_uppercase();
+        let mut snapshots = self.snapshots.write().await;
+        if snapshots
+            .get(&key)
+            .is_some_and(|previous| snapshot.event_time_ms < previous.event_time_ms)
+        {
+            return;
+        }
+        snapshots.insert(key, snapshot.clone());
         let _ = self.updates.send(snapshot);
     }
 
@@ -85,5 +98,16 @@ mod tests {
         assert_eq!(a.recv().await.unwrap(), value);
         assert_eq!(b.recv().await.unwrap().symbol, "abcusdt");
         assert_eq!(plane.snapshot("ABCUSDT").await.unwrap().bid_price, "1");
+    }
+
+    #[tokio::test]
+    async fn stale_or_zero_timestamp_snapshots_are_not_published() {
+        let plane = SharedMarketDataPlane::new(2);
+        plane.publish(MarketSnapshot {
+            symbol: "ABCUSDT".into(), observed_at_ms: 0, event_time_ms: 0,
+            bid_price: "1".into(), ask_price: "2".into(), bid_quantity: "1".into(), ask_quantity: "1".into(),
+            mark_price: None, index_price: None, funding_rate: None, next_funding_time_ms: None,
+        }).await;
+        assert!(plane.snapshot("ABCUSDT").await.is_none());
     }
 }
