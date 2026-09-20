@@ -110,6 +110,7 @@ pub trait ReplaySink {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplayError {
+    InvalidTimestamp { current_ms: i64 },
     OutOfOrder { previous_ms: i64, current_ms: i64 },
     InvalidMarketMessage(crate::market::binance::ParseError),
 }
@@ -154,6 +155,9 @@ impl ReplayBuilder {
 
     pub fn push(&mut self, event: HistoricalMarketEvent) -> Result<(), ReplayError> {
         let current_ms = event.timestamp_ms();
+        if current_ms < 0 {
+            return Err(ReplayError::InvalidTimestamp { current_ms });
+        }
         if let Some(previous_ms) = self.last_timestamp_ms {
             if current_ms < previous_ms {
                 return Err(ReplayError::OutOfOrder {
@@ -196,6 +200,9 @@ impl EventReplay {
         let mut previous_ms = None;
         for event in &events {
             let current_ms = event.timestamp_ms();
+            if current_ms < 0 {
+                return Err(ReplayError::InvalidTimestamp { current_ms });
+            }
             if let Some(previous_ms_value) = previous_ms {
                 if current_ms < previous_ms_value {
                     return Err(ReplayError::OutOfOrder {
@@ -283,6 +290,21 @@ mod tests {
             EventReplay::new(vec![mark(2), mark(1)]),
             Err(ReplayError::OutOfOrder { .. })
         ));
+    }
+
+    #[test]
+    fn rejects_negative_event_timestamps() {
+        assert_eq!(
+            EventReplay::new(vec![mark(-1)]).err(),
+            Some(ReplayError::InvalidTimestamp { current_ms: -1 })
+        );
+
+        let mut builder = ReplayBuilder::new();
+        assert_eq!(
+            builder.push(mark(-1)),
+            Err(ReplayError::InvalidTimestamp { current_ms: -1 })
+        );
+        assert_eq!(builder.finish().unwrap().remaining(), 0);
     }
 
     #[test]
