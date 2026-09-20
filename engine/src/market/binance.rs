@@ -178,6 +178,12 @@ pub enum ParseError {
     InvalidDecimal,
     DecimalOverflow,
     MissingCombinedData,
+    InvalidEvent,
+}
+
+fn valid_symbol(symbol: &str) -> bool {
+    !symbol.is_empty()
+        && symbol.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
 }
 
 pub fn parse_market_message(
@@ -227,18 +233,33 @@ fn parse_book_ticker(
     price_scale: u32,
     quantity_scale: u32,
 ) -> Result<BinanceMarketEvent, ParseError> {
-    if wire.event_type != "bookTicker" || wire.symbol.is_empty() {
+    if wire.event_type != "bookTicker" || !valid_symbol(wire.symbol) {
         return Err(ParseError::UnsupportedEvent);
+    }
+    let bid_price = parse_decimal(wire.bid_price, price_scale)?;
+    let bid_quantity = parse_decimal(wire.bid_quantity, quantity_scale)?;
+    let ask_price = parse_decimal(wire.ask_price, price_scale)?;
+    let ask_quantity = parse_decimal(wire.ask_quantity, quantity_scale)?;
+    if wire.event_time_ms == 0
+        || wire.transaction_time_ms == 0
+        || wire.transaction_time_ms > wire.event_time_ms
+        || wire.update_id == 0
+        || bid_price <= 0
+        || ask_price <= bid_price
+        || bid_quantity <= 0
+        || ask_quantity <= 0
+    {
+        return Err(ParseError::InvalidEvent);
     }
     Ok(BinanceMarketEvent::BookTicker(BookTicker {
         symbol: wire.symbol.to_owned(),
         event_time_ms: wire.event_time_ms,
         transaction_time_ms: wire.transaction_time_ms,
         update_id: wire.update_id,
-        bid_price: PriceTicks(parse_decimal(wire.bid_price, price_scale)?),
-        bid_quantity: Quantity(parse_decimal(wire.bid_quantity, quantity_scale)?),
-        ask_price: PriceTicks(parse_decimal(wire.ask_price, price_scale)?),
-        ask_quantity: Quantity(parse_decimal(wire.ask_quantity, quantity_scale)?),
+        bid_price: PriceTicks(bid_price),
+        bid_quantity: Quantity(bid_quantity),
+        ask_price: PriceTicks(ask_price),
+        ask_quantity: Quantity(ask_quantity),
     }))
 }
 
@@ -246,14 +267,19 @@ fn parse_mark_price(
     wire: MarkPriceWire<'_>,
     price_scale: u32,
 ) -> Result<BinanceMarketEvent, ParseError> {
-    if wire.event_type != "markPriceUpdate" || wire.symbol.is_empty() {
+    if wire.event_type != "markPriceUpdate" || !valid_symbol(wire.symbol) {
         return Err(ParseError::UnsupportedEvent);
+    }
+    let mark_price = parse_decimal(wire.mark_price, price_scale)?;
+    let index_price = parse_decimal(wire.index_price, price_scale)?;
+    if wire.event_time_ms == 0 || mark_price <= 0 || index_price <= 0 {
+        return Err(ParseError::InvalidEvent);
     }
     Ok(BinanceMarketEvent::MarkPrice(MarkPrice {
         symbol: wire.symbol.to_owned(),
         event_time_ms: wire.event_time_ms,
-        mark_price: PriceTicks(parse_decimal(wire.mark_price, price_scale)?),
-        index_price: PriceTicks(parse_decimal(wire.index_price, price_scale)?),
+        mark_price: PriceTicks(mark_price),
+        index_price: PriceTicks(index_price),
         next_funding_time_ms: wire.next_funding_time_ms,
         latest_funding_rate_e8: wire
             .latest_funding_rate
@@ -267,16 +293,27 @@ fn parse_agg_trade(
     price_scale: u32,
     quantity_scale: u32,
 ) -> Result<BinanceMarketEvent, ParseError> {
-    if wire.event_type != "aggTrade" || wire.symbol.is_empty() {
+    if wire.event_type != "aggTrade" || !valid_symbol(wire.symbol) {
         return Err(ParseError::UnsupportedEvent);
+    }
+    let price = parse_decimal(wire.price, price_scale)?;
+    let quantity = parse_decimal(wire.quantity, quantity_scale)?;
+    if wire.event_time_ms == 0
+        || wire.trade_time_ms == 0
+        || wire.trade_time_ms > wire.event_time_ms
+        || wire.aggregate_trade_id == 0
+        || price <= 0
+        || quantity <= 0
+    {
+        return Err(ParseError::InvalidEvent);
     }
     Ok(BinanceMarketEvent::AggTrade(AggTrade {
         symbol: wire.symbol.to_owned(),
         event_time_ms: wire.event_time_ms,
         trade_time_ms: wire.trade_time_ms,
         aggregate_trade_id: wire.aggregate_trade_id,
-        price: PriceTicks(parse_decimal(wire.price, price_scale)?),
-        quantity: Quantity(parse_decimal(wire.quantity, quantity_scale)?),
+        price: PriceTicks(price),
+        quantity: Quantity(quantity),
         buyer_is_maker: wire.buyer_is_maker,
     }))
 }
@@ -287,7 +324,11 @@ fn parse_depth_update(
     quantity_scale: u32,
 ) -> Result<BinanceMarketEvent, ParseError> {
     if wire.event_type != "depthUpdate"
-        || wire.symbol.is_empty()
+        || !valid_symbol(wire.symbol)
+        || wire.event_time_ms == 0
+        || wire.transaction_time_ms == 0
+        || wire.transaction_time_ms > wire.event_time_ms
+        || wire.first_update_id == 0
         || wire.first_update_id > wire.final_update_id
     {
         return Err(ParseError::UnsupportedEvent);
@@ -296,9 +337,14 @@ fn parse_depth_update(
         levels
             .into_iter()
             .map(|[price, quantity]| {
+                let price = parse_decimal(price, price_scale)?;
+                let quantity = parse_decimal(quantity, quantity_scale)?;
+                if price <= 0 || quantity < 0 {
+                    return Err(ParseError::InvalidEvent);
+                }
                 Ok(DepthLevel {
-                    price: parse_price_ticks(price, price_scale)?,
-                    quantity: Quantity(parse_decimal(quantity, quantity_scale)?),
+                    price: PriceTicks(price),
+                    quantity: Quantity(quantity),
                 })
             })
             .collect::<Result<Vec<_>, ParseError>>()
@@ -473,6 +519,25 @@ mod tests {
         assert_eq!(
             parse_market_message(payload, 2, 0),
             Err(ParseError::MissingCombinedData)
+        );
+    }
+
+    #[test]
+    fn rejects_non_causal_or_non_positive_market_events() {
+        let future_transaction = br#"{"e":"bookTicker","u":7,"E":1000,"T":1001,"s":"ABCUSDT","b":"12.34","B":"2","a":"12.35","A":"3"}"#;
+        assert_eq!(
+            parse_market_message(future_transaction, 2, 0),
+            Err(ParseError::InvalidEvent)
+        );
+        let crossed = br#"{"e":"bookTicker","u":7,"E":1000,"T":999,"s":"ABCUSDT","b":"12.35","B":"2","a":"12.34","A":"3"}"#;
+        assert_eq!(
+            parse_market_message(crossed, 2, 0),
+            Err(ParseError::InvalidEvent)
+        );
+        let zero_trade = br#"{"e":"aggTrade","E":1000,"s":"ABCUSDT","a":42,"p":"12.34","q":"0","T":999,"m":true}"#;
+        assert_eq!(
+            parse_market_message(zero_trade, 2, 0),
+            Err(ParseError::InvalidEvent)
         );
     }
 }
