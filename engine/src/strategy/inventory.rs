@@ -43,7 +43,7 @@ impl InventoryState {
                 self.position = position;
                 true
             }
-            None => false,
+            Some(_) | None => false,
         }
     }
 }
