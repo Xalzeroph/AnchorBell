@@ -35,6 +35,8 @@ pub enum CheckpointError {
     UnsupportedSchema(u16),
     #[error("checkpoint session id is empty")]
     EmptySessionId,
+    #[error("checkpoint identity detail is invalid")]
+    InvalidIdentity,
     #[error("checkpoint gross position does not match its position detail")]
     GrossPositionMismatch,
 }
@@ -65,6 +67,22 @@ impl SessionCheckpoint {
         }
         if self.session_id.trim().is_empty() {
             return Err(CheckpointError::EmptySessionId);
+        }
+        if self.environment.trim().is_empty()
+            || self.symbol.trim().is_empty()
+            || self
+                .portfolio_positions
+                .keys()
+                .any(|key| key.trim().is_empty())
+            || self.working_order_ids.iter().any(|id| id.trim().is_empty())
+            || self
+                .working_order_ids
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                != self.working_order_ids.len()
+        {
+            return Err(CheckpointError::InvalidIdentity);
         }
         if self.gross_position_ticks < 0 {
             return Err(CheckpointError::GrossPositionMismatch);
@@ -203,6 +221,21 @@ mod tests {
         assert!(matches!(
             checkpoint.validate(),
             Err(CheckpointError::UnsupportedSchema(99))
+        ));
+    }
+
+    #[test]
+    fn checkpoint_rejects_blank_and_duplicate_identity_detail() {
+        let mut checkpoint = SessionCheckpoint::new("session-1", " ", "BTCUSDT");
+        assert!(matches!(
+            checkpoint.validate(),
+            Err(CheckpointError::InvalidIdentity)
+        ));
+        checkpoint.environment = "simulation".into();
+        checkpoint.working_order_ids = vec!["order-1".into(), "order-1".into()];
+        assert!(matches!(
+            checkpoint.validate(),
+            Err(CheckpointError::InvalidIdentity)
         ));
     }
 }
