@@ -201,7 +201,9 @@ impl RunRegistry {
         let _lock = self.acquire_lock()?;
         spec.validate()?;
         if now_ms == 0 {
-            return Err(RunRegistryError::InvalidSpec("run timestamp must be positive"));
+            return Err(RunRegistryError::InvalidSpec(
+                "run timestamp must be positive",
+            ));
         }
         let record = RunRecord {
             spec,
@@ -286,7 +288,9 @@ impl RunRegistry {
         let mut record = self.read(run_id)?;
         validate_record_time(&record, now_ms)?;
         if now_ms < record.last_heartbeat_ms {
-            return Err(RunRegistryError::InvalidSpec("heartbeat timestamp regressed"));
+            return Err(RunRegistryError::InvalidSpec(
+                "heartbeat timestamp regressed",
+            ));
         }
         record.last_heartbeat_ms = now_ms;
         record.updated_at_ms = now_ms;
@@ -319,7 +323,9 @@ impl RunRegistry {
         let mut record = self.read(run_id)?;
         validate_record_time(&record, now_ms)?;
         if now_ms < record.last_heartbeat_ms {
-            return Err(RunRegistryError::InvalidSpec("recovery timestamp precedes heartbeat"));
+            return Err(RunRegistryError::InvalidSpec(
+                "recovery timestamp precedes heartbeat",
+            ));
         }
         let stale = now_ms.saturating_sub(record.last_heartbeat_ms) > record.spec.max_stale_ms;
         if !stale || !matches!(record.status, RunStatus::Running | RunStatus::Degraded) {
