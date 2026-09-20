@@ -50,10 +50,11 @@ fn validate_maker_order_payload(payload: &Value) -> Result<(), OrderTransportErr
                     && value.bytes().any(|byte| matches!(byte, b'1'..=b'9'))
             })
     };
-    if !params["symbol"]
-        .as_str()
-        .is_some_and(|symbol| symbol.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit()))
-        || !valid_positive_decimal("price")
+    if !params["symbol"].as_str().is_some_and(|symbol| {
+        symbol
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+    }) || !valid_positive_decimal("price")
         || !valid_positive_decimal("quantity")
     {
         return Err(OrderTransportError::NonMakerOrder);
