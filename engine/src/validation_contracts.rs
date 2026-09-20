@@ -209,13 +209,16 @@ impl BasisDecomposition {
         if price_ticks <= 0 || index_ticks <= 0 || anchor_ticks <= 0 {
             return None;
         }
-        let basis = |value: i64, reference: i64| -> i64 {
-            ((i128::from(value) - i128::from(reference)) * 10_000 / i128::from(reference)) as i64
+        let basis = |value: i64, reference: i64| -> Option<i64> {
+            let scaled = (i128::from(value) - i128::from(reference))
+                .checked_mul(10_000)?
+                .checked_div(i128::from(reference))?;
+            i64::try_from(scaled).ok()
         };
         Some(Self {
-            price_index_bps: basis(price_ticks, index_ticks),
-            index_anchor_bps: basis(index_ticks, anchor_ticks),
-            price_anchor_bps: basis(price_ticks, anchor_ticks),
+            price_index_bps: basis(price_ticks, index_ticks)?,
+            index_anchor_bps: basis(index_ticks, anchor_ticks)?,
+            price_anchor_bps: basis(price_ticks, anchor_ticks)?,
         })
     }
 
@@ -491,6 +494,11 @@ mod tests {
         let basis = BasisDecomposition::from_ticks(101, 100, 100).unwrap();
         assert_eq!(basis.price_index_bps, basis.price_anchor_bps);
         assert_eq!(basis.index_anchor_bps, 0);
+    }
+
+    #[test]
+    fn basis_decomposition_rejects_unrepresentable_results() {
+        assert!(BasisDecomposition::from_ticks(i64::MAX, 1, 1).is_none());
     }
 
     #[test]
