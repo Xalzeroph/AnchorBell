@@ -30,3 +30,32 @@ pub struct ReplayConfig {
     pub calibration_updates_enabled: bool,
     pub calibration_seeds: BTreeMap<String, CalibrationState>,
 }
+
+impl ReplayConfig {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.price_scale > 18
+            || self.quantity_scale > 18
+            || self.entry_threshold_bps < 0
+            || self.max_position <= 0
+            || self.requested_quantity <= 0
+            || self.requested_quantity > self.max_position
+            || self.max_mark_index_gap_bps < 0
+            || self.max_anchor_age_ms == 0
+            || self.fee_ppm < 0
+            || self.fee_schedule_source.trim().is_empty()
+            || self.threshold_scale_ppm <= 0
+            || self.quote_reprice_min_interval_ms == 0
+            || self.dynamic_capital_refresh_ms == 0
+            || self.capital_usdt_ticks.is_some_and(|value| value <= 0)
+        {
+            return Err("invalid replay configuration");
+        }
+        if self
+            .portfolio_drawdown_limits_bps
+            .is_some_and(|(soft, hard)| soft < 0 || hard <= soft)
+        {
+            return Err("invalid replay drawdown limits");
+        }
+        Ok(())
+    }
+}
