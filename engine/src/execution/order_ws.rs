@@ -38,14 +38,17 @@ fn validate_maker_order_payload(payload: &Value) -> Result<(), OrderTransportErr
         return Err(OrderTransportError::NonMakerOrder);
     }
     let valid_positive_decimal = |name: &str| {
-        params.get(name).and_then(Value::as_str).is_some_and(|value| {
-            let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
-            !whole.is_empty()
-                && whole.bytes().all(|byte| byte.is_ascii_digit())
-                && fraction.bytes().all(|byte| byte.is_ascii_digit())
-                && (!value.contains('.') || !fraction.is_empty())
-                && value.bytes().any(|byte| matches!(byte, b'1'..=b'9'))
-        })
+        params
+            .get(name)
+            .and_then(Value::as_str)
+            .is_some_and(|value| {
+                let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+                !whole.is_empty()
+                    && whole.bytes().all(|byte| byte.is_ascii_digit())
+                    && fraction.bytes().all(|byte| byte.is_ascii_digit())
+                    && (!value.contains('.') || !fraction.is_empty())
+                    && value.bytes().any(|byte| matches!(byte, b'1'..=b'9'))
+            })
     };
     if !params["symbol"]
         .as_str()
