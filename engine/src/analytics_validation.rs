@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum AnchorKind {
@@ -115,6 +115,20 @@ pub struct EpisodeRecord {
     pub signed_improvement_bps: i64,
 }
 
+fn validate_episode_records(records: &[EpisodeRecord]) -> Result<(), &'static str> {
+    let mut episode_ids = BTreeSet::new();
+    for record in records {
+        if record.episode_id.trim().is_empty()
+            || record.cluster_id.trim().is_empty()
+            || record.end_event_time_ms <= record.start_event_time_ms
+            || !episode_ids.insert(record.episode_id.trim())
+        {
+            return Err("invalid or duplicate episode evidence");
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct CompetingRiskSummary {
     pub total: u64,
@@ -126,7 +140,10 @@ pub struct CompetingRiskSummary {
     pub adverse_rate_ppm: i64,
 }
 
-pub fn competing_risk(records: &[EpisodeRecord]) -> CompetingRiskSummary {
+pub fn competing_risk(
+    records: &[EpisodeRecord],
+) -> Result<CompetingRiskSummary, &'static str> {
+    validate_episode_records(records)?;
     let mut summary = CompetingRiskSummary::default();
     for record in records {
         summary.total = summary.total.saturating_add(1);
@@ -143,7 +160,7 @@ pub fn competing_risk(records: &[EpisodeRecord]) -> CompetingRiskSummary {
         summary.adverse_rate_ppm =
             ((i128::from(summary.adverse) * 1_000_000) / i128::from(summary.total)) as i64;
     }
-    summary
+    Ok(summary)
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct BootstrapSummary {
@@ -158,7 +175,8 @@ pub fn cluster_bootstrap(
     records: &[EpisodeRecord],
     replicates: u32,
     seed: u64,
-) -> BootstrapSummary {
+) -> Result<BootstrapSummary, &'static str> {
+    validate_episode_records(records)?;
     let mut clusters: BTreeMap<&str, Vec<i64>> = BTreeMap::new();
     for record in records {
         clusters
@@ -169,11 +187,11 @@ pub fn cluster_bootstrap(
     let cluster_values: Vec<&Vec<i64>> = clusters.values().collect();
     let cluster_count = cluster_values.len() as u64;
     if cluster_values.is_empty() || replicates == 0 {
-        return BootstrapSummary {
+        return Ok(BootstrapSummary {
             replicates,
             cluster_count,
             ..BootstrapSummary::default()
-        };
+        });
     }
     let reps = replicates.max(1);
     let mut rng = seed.max(1);
@@ -202,13 +220,13 @@ pub fn cluster_bootstrap(
         let idx = (((means.len() - 1) as u128 * ppm as u128) / 1_000_000) as usize;
         means[idx]
     };
-    BootstrapSummary {
+    Ok(BootstrapSummary {
         replicates: reps,
         cluster_count,
         mean_bps: mean_bps as i64,
         lower_bps: at(25_000),
         upper_bps: at(975_000),
-    }
+    })
 }
 
 fn xorshift64(mut value: u64) -> u64 {
@@ -427,7 +445,7 @@ mod tests {
                 signed_improvement_bps: -2,
             },
         ];
-        let summary = competing_risk(&records);
+        let summary = competing_risk(&records).unwrap();
         assert_eq!(summary.total, 2);
         assert_eq!(summary.convergence_rate_ppm, 500_000);
         assert_eq!(summary.adverse, 0);
@@ -453,10 +471,26 @@ mod tests {
                 signed_improvement_bps: -4,
             },
         ];
-        let one = cluster_bootstrap(&records, 32, 7);
-        let two = cluster_bootstrap(&records, 32, 7);
+        let one = cluster_bootstrap(&records, 32, 7).unwrap();
+        let two = cluster_bootstrap(&records, 32, 7).unwrap();
         assert_eq!(one.mean_bps, two.mean_bps);
         assert_eq!(one.cluster_count, 2);
+    }
+
+    #[test]
+    fn episode_analytics_reject_untraceable_or_zero_duration_evidence() {
+        let mut records = vec![EpisodeRecord {
+            episode_id: "episode-1".into(),
+            cluster_id: "day-1".into(),
+            start_event_time_ms: 10,
+            end_event_time_ms: 10,
+            outcome: EpisodeOutcome::Censored,
+            signed_improvement_bps: 0,
+        }];
+        assert!(competing_risk(&records).is_err());
+        records[0].end_event_time_ms = 11;
+        records.push(records[0].clone());
+        assert!(cluster_bootstrap(&records, 32, 7).is_err());
     }
 
     #[test]
