@@ -618,3 +618,559 @@ pub fn evaluate_post_fill_edge(
         } else {
             MethodAvailability::Available
         },
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct CausalContrast {
+    pub treated_n: u64,
+    pub control_n: u64,
+    pub treated_mean_bps: Option<i64>,
+    pub control_mean_bps: Option<i64>,
+    pub difference_bps: Option<i64>,
+    pub availability: MethodAvailability,
+}
+
+pub fn causal_contrast(treated: &[i64], control: &[i64]) -> CausalContrast {
+    let mean = |values: &[i64]| -> Option<i64> {
+        if values.is_empty() {
+            None
+        } else {
+            Some(
+                (values.iter().map(|v| i128::from(*v)).sum::<i128>()
+                    / i128::from(values.len() as u64)) as i64,
+            )
+        }
+    };
+    let treated_mean_bps = mean(treated);
+    let control_mean_bps = mean(control);
+    let difference_bps = treated_mean_bps
+        .zip(control_mean_bps)
+        .map(|(a, b)| a.saturating_sub(b));
+    CausalContrast {
+        treated_n: treated.len() as u64,
+        control_n: control.len() as u64,
+        treated_mean_bps,
+        control_mean_bps,
+        difference_bps,
+        availability: if difference_bps.is_some() {
+            MethodAvailability::Available
+        } else {
+            MethodAvailability::Unavailable
+        },
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SurvivalSummary {
+    pub observations: u64,
+    pub terminal_equity_bps: i64,
+    pub max_drawdown_bps: i64,
+    pub ruin: bool,
+    pub availability: MethodAvailability,
+}
+
+pub fn evaluate_survival(
+    initial_equity_bps: i64,
+    equity_path: &[i64],
+    ruin_floor_bps: i64,
+) -> SurvivalSummary {
+    if equity_path.is_empty() || initial_equity_bps <= 0 {
+        return SurvivalSummary {
+            observations: 0,
+            terminal_equity_bps: initial_equity_bps,
+            max_drawdown_bps: 0,
+            ruin: false,
+            availability: MethodAvailability::Unavailable,
+        };
+    }
+    let mut peak = initial_equity_bps;
+    let mut max_drawdown = 0_i64;
+    for equity in equity_path {
+        peak = peak.max(*equity);
+        max_drawdown = max_drawdown.max(peak.saturating_sub(*equity));
+    }
+    let terminal = *equity_path.last().unwrap_or(&initial_equity_bps);
+    SurvivalSummary {
+        observations: equity_path.len() as u64,
+        terminal_equity_bps: terminal,
+        max_drawdown_bps: max_drawdown,
+        ruin: initial_equity_bps <= ruin_floor_bps
+            || equity_path.iter().any(|value| *value <= ruin_floor_bps),
+        availability: MethodAvailability::Available,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ValidationVerdict {
+    Supported,
+    Falsified,
+    Indeterminate,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct VerdictInputs {
+    pub h_r_positive: bool,
+    pub h_m_positive: bool,
+    pub h_d_consistent: bool,
+    pub h_e_positive: bool,
+    pub h_s_survives: bool,
+    pub labels_complete: bool,
+}
+
+pub fn adjudicate_verdict(input: VerdictInputs) -> ValidationVerdict {
+    if !input.labels_complete {
+        return ValidationVerdict::Indeterminate;
+    }
+    if input.h_r_positive
+        && input.h_m_positive
+        && input.h_d_consistent
+        && input.h_e_positive
+        && input.h_s_survives
+    {
+        ValidationVerdict::Supported
+    } else {
+        ValidationVerdict::Falsified
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ValidationSummary {
+    pub methodology_id: String,
+    pub price_discovery: MethodAvailability,
+    pub self_excluded_lob: MethodAvailability,
+    pub post_fill_edge: MethodAvailability,
+    pub causal_contrast: MethodAvailability,
+    pub survival: MethodAvailability,
+    pub verdict: ValidationVerdict,
+}
+
+impl Default for ValidationSummary {
+    fn default() -> Self {
+        Self {
+            methodology_id: "anchorbell-analytics-methods-v2".to_owned(),
+            price_discovery: MethodAvailability::Unavailable,
+            self_excluded_lob: MethodAvailability::Unavailable,
+            post_fill_edge: MethodAvailability::Unavailable,
+            causal_contrast: MethodAvailability::Unavailable,
+            survival: MethodAvailability::Unavailable,
+            verdict: ValidationVerdict::Indeterminate,
+        }
+    }
+}
+
+/// Inputs used by the automatic promotion gate.  The gate is deliberately
+/// conservative: a live run is never promoted from order count alone.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SimulationPromotionInput {
+    pub ledger_count: u64,
+    pub orders: u64,
+    pub fills: u64,
+    pub records_dropped: u64,
+    pub valuation_incomplete_ledgers: u64,
+    pub non_flat_ledgers: u64,
+    pub total_net_pnl_ticks: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SimulationPromotionGate {
+    pub methodology_id: String,
+    pub minimum_fills: u64,
+    pub evidence_class: String,
+    pub integrity_passed: bool,
+    pub anchor_authority_passed: bool,
+    pub evidence_sufficient: bool,
+    pub economic_passed: bool,
+    pub survival_passed: bool,
+    pub verdict: ValidationVerdict,
+    pub reason: String,
+}
+
+/// Candidate-scoped prequalification for the final OOS/stress selector.
+/// A Supported verdict here means only "ready for OOS validation"; it is not
+/// a deployment or production-promotion decision.
+#[derive(Debug, Clone, Serialize)]
+pub struct CandidateReadinessGate {
+    pub methodology_id: String,
+    pub minimum_fills: u64,
+    pub evidence_class: String,
+    pub integrity_passed: bool,
+    pub evidence_sufficient: bool,
+    pub economic_passed: bool,
+    pub survival_passed: bool,
+    pub ready_for_oos_validation: bool,
+    pub verdict: ValidationVerdict,
+    pub reason: String,
+}
+
+fn classify_simulation_evidence(input: SimulationPromotionInput) -> String {
+    if input.records_dropped != 0 {
+        "INVALID_DATA".to_owned()
+    } else if input.fills == 0 {
+        "NO_EVIDENCE".to_owned()
+    } else if input.fills < 100 {
+        "INSUFFICIENT_EVIDENCE".to_owned()
+    } else if input.total_net_pnl_ticks <= 0 {
+        "NEGATIVE".to_owned()
+    } else {
+        "CANDIDATE".to_owned()
+    }
+}
+
+pub fn evaluate_candidate_readiness(input: SimulationPromotionInput) -> CandidateReadinessGate {
+    const MINIMUM_FILLS: u64 = 100;
+    if input.ledger_count != 1 {
+        return CandidateReadinessGate {
+            methodology_id: "anchorbell-candidate-readiness-v1".to_owned(),
+            minimum_fills: MINIMUM_FILLS,
+            evidence_class: classify_simulation_evidence(input),
+            integrity_passed: false,
+            evidence_sufficient: false,
+            economic_passed: false,
+            survival_passed: false,
+            ready_for_oos_validation: false,
+            verdict: ValidationVerdict::Indeterminate,
+            reason: "candidate_scope_must_contain_exactly_one_ledger".to_owned(),
+        };
+    }
+    let integrity_passed = input.records_dropped == 0;
+    let evidence_sufficient = input.fills >= MINIMUM_FILLS && input.orders >= input.fills;
+    let economic_passed = evidence_sufficient && input.total_net_pnl_ticks > 0;
+    let survival_passed =
+        integrity_passed && input.valuation_incomplete_ledgers == 0 && input.non_flat_ledgers == 0;
+    let ready_for_oos_validation =
+        integrity_passed && evidence_sufficient && economic_passed && survival_passed;
+    let verdict = if ready_for_oos_validation {
+        ValidationVerdict::Supported
+    } else if integrity_passed && evidence_sufficient && (!economic_passed || !survival_passed) {
+        ValidationVerdict::Falsified
+    } else {
+        ValidationVerdict::Indeterminate
+    };
+    let reason = if !integrity_passed {
+        "data_integrity_failed"
+    } else if !evidence_sufficient {
+        "insufficient_fill_evidence"
+    } else if !economic_passed {
+        "net_pnl_not_positive"
+    } else if !survival_passed {
+        "open_risk_or_incomplete_valuation"
+    } else {
+        "ready_for_oos_validation"
+    }
+    .to_owned();
+    CandidateReadinessGate {
+        methodology_id: "anchorbell-candidate-readiness-v1".to_owned(),
+        minimum_fills: MINIMUM_FILLS,
+        evidence_class: classify_simulation_evidence(input),
+        integrity_passed,
+        evidence_sufficient,
+        economic_passed,
+        survival_passed,
+        ready_for_oos_validation,
+        verdict,
+        reason,
+    }
+}
+
+pub fn evaluate_simulation_promotion(input: SimulationPromotionInput) -> SimulationPromotionGate {
+    const MINIMUM_FILLS: u64 = 100;
+    if input.ledger_count > 1 {
+        return SimulationPromotionGate {
+            methodology_id: "anchorbell-automatic-promotion-v3".to_owned(),
+            minimum_fills: MINIMUM_FILLS,
+            evidence_class: classify_simulation_evidence(input),
+            anchor_authority_passed: true,
+            integrity_passed: input.records_dropped == 0,
+            evidence_sufficient: false,
+            economic_passed: false,
+            survival_passed: input.valuation_incomplete_ledgers == 0 && input.non_flat_ledgers == 0,
+            verdict: ValidationVerdict::Indeterminate,
+            reason: "candidate_level_oos_validation_required".to_owned(),
+        };
+    }
+    let integrity_passed = input.ledger_count > 0 && input.records_dropped == 0;
+    let evidence_sufficient = input.fills >= MINIMUM_FILLS && input.orders >= input.fills;
+    let economic_passed = evidence_sufficient && input.total_net_pnl_ticks > 0;
+    let survival_passed =
+        integrity_passed && input.valuation_incomplete_ledgers == 0 && input.non_flat_ledgers == 0;
+    let readiness = evaluate_candidate_readiness(input);
+    let verdict = if readiness.verdict == ValidationVerdict::Falsified {
+        ValidationVerdict::Falsified
+    } else {
+        // One in-sample run can prequalify a candidate, but it cannot promote it.
+        // Final selection must be made by the OOS/stress candidate selector.
+        ValidationVerdict::Indeterminate
+    };
+    let reason = if !integrity_passed {
+        "data_integrity_failed".to_owned()
+    } else if !evidence_sufficient {
+        "insufficient_fill_evidence".to_owned()
+    } else if !economic_passed {
+        "net_pnl_not_positive".to_owned()
+    } else if !survival_passed {
+        "open_risk_or_incomplete_valuation".to_owned()
+    } else {
+        "oos_validation_required".to_owned()
+    };
+    SimulationPromotionGate {
+        methodology_id: "anchorbell-automatic-promotion-v3".to_owned(),
+        minimum_fills: MINIMUM_FILLS,
+        anchor_authority_passed: true,
+        evidence_class: classify_simulation_evidence(input),
+        integrity_passed,
+        evidence_sufficient,
+        economic_passed,
+        survival_passed,
+        verdict,
+        reason,
+    }
+}
+
+/// Evaluate promotion while making anchor-source authority explicit.
+/// Callers that cannot prove legal-close authority must fail closed.
+pub fn evaluate_simulation_promotion_with_anchor_authority(
+    input: SimulationPromotionInput,
+    anchor_authority_passed: bool,
+) -> SimulationPromotionGate {
+    let mut gate = evaluate_simulation_promotion(input);
+    gate.anchor_authority_passed = anchor_authority_passed;
+    if !anchor_authority_passed {
+        gate.evidence_class = "INVALID_REFERENCE".to_owned();
+        gate.evidence_sufficient = false;
+        gate.economic_passed = false;
+        gate.verdict = ValidationVerdict::Indeterminate;
+        gate.reason = "non_authoritative_anchor_source".to_owned();
+    }
+    gate
+}
+
+#[cfg(test)]
+mod method_tests {
+    use super::*;
+
+    #[test]
+    fn price_discovery_requires_opening_and_trade_labels() {
+        let observation = classify_price_discovery("X", 100, Some(102), Some(103));
+        assert_eq!(observation.label, MethodAvailability::Available);
+        assert_eq!(observation.opening_gap_bps, Some(200));
+    }
+
+    #[test]
+    fn price_discovery_rejects_non_positive_labels() {
+        for (opening, first_trade) in [(Some(0), Some(103)), (Some(102), Some(-1))] {
+            let observation = classify_price_discovery("X", 100, opening, first_trade);
+            assert_eq!(observation.label, MethodAvailability::Indeterminate);
+        }
+    }
+
+    #[test]
+    fn post_fill_net_edge_subtracts_costs() {
+        let result = evaluate_post_fill_edge(
+            true,
+            100,
+            102,
+            5,
+            2,
+            &[MarkoutPoint {
+                horizon_ms: 1_000,
+                mark_ticks: 101,
+            }],
+        );
+        assert_eq!(result.net_edge_bps, Some(193));
+        assert_eq!(result.markout_samples, 1);
+    }
+
+    #[test]
+    fn survival_detects_ruin_at_initial_observation() {
+        let summary = evaluate_survival(100, &[150, 160], 100);
+        assert!(summary.ruin);
+        assert_eq!(summary.terminal_equity_bps, 160);
+        assert_eq!(summary.availability, MethodAvailability::Available);
+    }
+
+    #[test]
+    fn maker_probe_rejects_negative_quantities() {
+        for input in [
+            MakerProbeInput {
+                bid_ticks: 100,
+                ask_ticks: 102,
+                bid_quantity: -1,
+                ask_quantity: 10,
+                own_bid_quantity: 0,
+                own_ask_quantity: 0,
+            },
+            MakerProbeInput {
+                bid_ticks: 100,
+                ask_ticks: 102,
+                bid_quantity: 10,
+                ask_quantity: 10,
+                own_bid_quantity: -1,
+                own_ask_quantity: 0,
+            },
+        ] {
+            let result = self_excluded_lob_probe(input);
+            assert_eq!(result.availability, MethodAvailability::Indeterminate);
+        }
+    }
+
+    #[test]
+    fn maker_probe_midpoint_does_not_saturate_large_prices() {
+        let result = self_excluded_lob_probe(MakerProbeInput {
+            bid_ticks: i64::MAX - 2,
+            ask_ticks: i64::MAX,
+            bid_quantity: 10,
+            ask_quantity: 10,
+            own_bid_quantity: 0,
+            own_ask_quantity: 0,
+        });
+        assert_eq!(result.mid_ticks, Some(i64::MAX - 1));
+        assert_eq!(result.availability, MethodAvailability::Available);
+    }
+
+    #[test]
+    fn post_fill_edge_counts_valid_markouts_and_keeps_worst_adverse_move() {
+        let result = evaluate_post_fill_edge(
+            true,
+            100,
+            102,
+            5,
+            2,
+            &[
+                MarkoutPoint {
+                    horizon_ms: 0,
+                    mark_ticks: 90,
+                },
+                MarkoutPoint {
+                    horizon_ms: 1_000,
+                    mark_ticks: 110,
+                },
+                MarkoutPoint {
+                    horizon_ms: 5_000,
+                    mark_ticks: 90,
+                },
+                MarkoutPoint {
+                    horizon_ms: 10_000,
+                    mark_ticks: 0,
+                },
+            ],
+        );
+        assert_eq!(result.markout_samples, 2);
+        assert_eq!(result.adverse_selection_bps, Some(1_000));
+        assert_eq!(result.availability, MethodAvailability::Available);
+
+        let invalid = evaluate_post_fill_edge(
+            true,
+            100,
+            102,
+            5,
+            2,
+            &[MarkoutPoint {
+                horizon_ms: 0,
+                mark_ticks: 90,
+            }],
+        );
+        assert_eq!(invalid.markout_samples, 0);
+        assert_eq!(invalid.adverse_selection_bps, None);
+        assert_eq!(invalid.availability, MethodAvailability::Indeterminate);
+    }
+
+    #[test]
+    fn multi_ledger_matrix_requires_candidate_level_oos_validation() {
+        let gate = evaluate_simulation_promotion(SimulationPromotionInput {
+            ledger_count: 10,
+            orders: 1_000,
+            fills: 500,
+            records_dropped: 0,
+            valuation_incomplete_ledgers: 0,
+            non_flat_ledgers: 0,
+            total_net_pnl_ticks: 1_000_000,
+        });
+        assert_eq!(gate.verdict, ValidationVerdict::Indeterminate);
+        assert_eq!(gate.reason, "candidate_level_oos_validation_required");
+        assert!(!gate.economic_passed);
+    }
+
+    #[test]
+    fn candidate_readiness_is_scoped_and_prequalifies_only_one_ledger() {
+        let ready = evaluate_candidate_readiness(SimulationPromotionInput {
+            ledger_count: 1,
+            orders: 200,
+            fills: 120,
+            records_dropped: 0,
+            valuation_incomplete_ledgers: 0,
+            non_flat_ledgers: 0,
+            total_net_pnl_ticks: 10,
+        });
+        assert!(ready.ready_for_oos_validation);
+        assert_eq!(ready.verdict, ValidationVerdict::Supported);
+        let mixed = evaluate_candidate_readiness(SimulationPromotionInput {
+            ledger_count: 2,
+            orders: 400,
+            fills: 240,
+            records_dropped: 0,
+            valuation_incomplete_ledgers: 0,
+            non_flat_ledgers: 0,
+            total_net_pnl_ticks: 20,
+        });
+        assert!(!mixed.ready_for_oos_validation);
+        assert_eq!(mixed.verdict, ValidationVerdict::Indeterminate);
+    }
+
+    #[test]
+    fn single_ledger_positive_run_still_requires_oos_validation() {
+        let gate = evaluate_simulation_promotion(SimulationPromotionInput {
+            ledger_count: 1,
+            orders: 200,
+            fills: 120,
+            records_dropped: 0,
+            valuation_incomplete_ledgers: 0,
+            non_flat_ledgers: 0,
+            total_net_pnl_ticks: 10,
+        });
+        assert_eq!(gate.verdict, ValidationVerdict::Indeterminate);
+        assert_eq!(gate.reason, "oos_validation_required");
+        assert!(gate.economic_passed);
+        assert!(gate.survival_passed);
+    }
+
+    #[test]
+    fn evidence_class_distinguishes_no_evidence_from_invalid_data() {
+        let no_evidence = evaluate_candidate_readiness(SimulationPromotionInput {
+            ledger_count: 1,
+            orders: 0,
+            fills: 0,
+            records_dropped: 0,
+            valuation_incomplete_ledgers: 0,
+            non_flat_ledgers: 0,
+            total_net_pnl_ticks: 0,
+        });
+        assert_eq!(no_evidence.evidence_class, "NO_EVIDENCE");
+
+        let invalid = evaluate_simulation_promotion(SimulationPromotionInput {
+            ledger_count: 1,
+            orders: 20,
+            fills: 10,
+            records_dropped: 1,
+            valuation_incomplete_ledgers: 0,
+            non_flat_ledgers: 0,
+            total_net_pnl_ticks: 1,
+        });
+        assert_eq!(invalid.evidence_class, "INVALID_DATA");
+    }
+
+    #[test]
+    fn incomplete_verdict_is_indeterminate() {
+        assert_eq!(
+            adjudicate_verdict(VerdictInputs {
+                h_r_positive: true,
+                h_m_positive: true,
+                h_d_consistent: true,
+                h_e_positive: true,
+                h_s_survives: true,
+                labels_complete: false,
+            }),
+            ValidationVerdict::Indeterminate
+        );
+    }
+}
