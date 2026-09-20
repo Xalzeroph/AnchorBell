@@ -63,6 +63,7 @@ impl RiskAdjustedPromotionPolicy {
         .all(f64::is_finite);
         if self.schema_version != PROMOTION_POLICY_SCHEMA_VERSION
             || self.policy_id.trim().is_empty()
+            || self.policy_id.trim() != self.policy_id
             || self.min_oos_folds == 0
             || self.min_stress_folds == 0
             || self.min_trades_per_oos_fold == 0
@@ -335,5 +336,12 @@ mod tests {
         let result = configured.evaluate(&folds);
         assert!(!result.eligible);
         assert_eq!(result.reason, "oos_return_floor_not_met");
+    }
+
+    #[test]
+    fn policy_identity_must_not_be_padded() {
+        let mut value = policy();
+        value.policy_id = " policy-v1".into();
+        assert!(value.validate().is_err());
     }
 }
