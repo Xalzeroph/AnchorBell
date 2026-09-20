@@ -82,7 +82,7 @@ mod tests {
 
     fn limits() -> OrderLimits {
         OrderLimits {
-            min_price_ticks: 1,
+            min_price_ticks: 5,
             max_price_ticks: 1_000_000,
             price_tick: 5,
             min_quantity: 10,
