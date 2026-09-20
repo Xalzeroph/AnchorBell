@@ -103,11 +103,21 @@ mod tests {
     #[tokio::test]
     async fn stale_or_zero_timestamp_snapshots_are_not_published() {
         let plane = SharedMarketDataPlane::new(2);
-        plane.publish(MarketSnapshot {
-            symbol: "ABCUSDT".into(), observed_at_ms: 0, event_time_ms: 0,
-            bid_price: "1".into(), ask_price: "2".into(), bid_quantity: "1".into(), ask_quantity: "1".into(),
-            mark_price: None, index_price: None, funding_rate: None, next_funding_time_ms: None,
-        }).await;
+        plane
+            .publish(MarketSnapshot {
+                symbol: "ABCUSDT".into(),
+                observed_at_ms: 0,
+                event_time_ms: 0,
+                bid_price: "1".into(),
+                ask_price: "2".into(),
+                bid_quantity: "1".into(),
+                ask_quantity: "1".into(),
+                mark_price: None,
+                index_price: None,
+                funding_rate: None,
+                next_funding_time_ms: None,
+            })
+            .await;
         assert!(plane.snapshot("ABCUSDT").await.is_none());
     }
 }
