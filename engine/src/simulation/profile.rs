@@ -50,7 +50,10 @@ impl SimulationExecutionConfig {
         if !(1..=2_000_000).contains(&self.threshold_scale_ppm) {
             return Err("execution.threshold_scale_ppm must be in 1..=2000000".to_owned());
         }
-        if self.max_position <= 0 || self.requested_quantity <= 0 {
+        if self.max_position <= 0
+            || self.requested_quantity <= 0
+            || self.requested_quantity > self.max_position
+        {
             return Err("execution position and order quantities must be positive".to_owned());
         }
         if self.max_mark_index_gap_bps < 0 || self.fee_ppm < 0 {
@@ -64,6 +67,7 @@ impl SimulationExecutionConfig {
             || self.read_timeout_ms == 0
             || self.metrics_refresh_ms < 250
             || self.index_anchor_refresh_ms == 0
+            || self.max_anchor_age_ms == 0
             || self.anchor_kline_interval.trim().is_empty()
             || self.anchor_kline_lookback_ms == 0
             || self.anchor_kline_limit == 0
@@ -71,6 +75,8 @@ impl SimulationExecutionConfig {
             || self.fx_max_age_ms == 0
             || self.depth_snapshot_limit == 0
             || self.checkpoint_interval_ms == 0
+            || self.quote_reprice_min_interval_ms == 0
+            || self.dynamic_capital_refresh_ms == 0
         {
             return Err("execution timing/capacity values must be non-zero and metrics_refresh_ms >= 250".to_owned());
         }
@@ -299,5 +305,15 @@ mod tests {
         profile.fold_id = Some("fold-1".to_owned());
         profile.duration_secs = 3_600;
         assert!(profile.validate().is_ok());
+    }
+
+    #[test]
+    fn execution_rejects_incoherent_position_and_freshness_limits() {
+        let mut profile = profile();
+        profile.execution.requested_quantity = profile.execution.max_position + 1;
+        assert!(profile.execution.validate().is_err());
+        profile = self::profile();
+        profile.execution.max_anchor_age_ms = 0;
+        assert!(profile.execution.validate().is_err());
     }
 }
