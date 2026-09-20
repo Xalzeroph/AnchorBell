@@ -62,6 +62,9 @@ impl PnlLedger {
         self.authoritative
     }
     pub fn apply(&mut self, observation: PnlObservation) {
+        if observation.observed_at_ms == 0 {
+            return;
+        }
         if observation.observed_at_ms < self.last_observed_at_ms {
             return;
         }
@@ -112,7 +115,7 @@ impl PnlLedger {
         funding_micros: i64,
         fees_micros: i64,
     ) -> bool {
-        if observed_at_ms < self.last_observed_at_ms {
+        if observed_at_ms == 0 || observed_at_ms < self.last_observed_at_ms {
             return false;
         }
         self.breakdown.realized_micros = realized_micros;
