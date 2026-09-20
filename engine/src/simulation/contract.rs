@@ -92,6 +92,8 @@ impl SimulationRunManifest {
         ];
         if self.schema_version != SIMULATION_MANIFEST_SCHEMA_VERSION
             || required.iter().any(|value| value.trim().is_empty())
+            || self.parameter_digest == "sha256:uncomputed"
+            || self.data_digest == "sha256:uncomputed"
             || self
                 .parent_policy_id
                 .as_ref()
@@ -171,6 +173,19 @@ mod tests {
             vec!["baseline".to_owned()],
         );
         manifest.effective_until_ms = Some(42);
+        assert!(manifest.validate().is_err());
+    }
+
+    #[test]
+    fn manifest_rejects_uncomputed_evidence_digests() {
+        let manifest = SimulationRunManifest::new(
+            "run-001",
+            "batch",
+            "policy-v1",
+            42,
+            vec!["CXMTUSDT".to_owned()],
+            vec!["baseline".to_owned()],
+        );
         assert!(manifest.validate().is_err());
     }
 }
