@@ -677,6 +677,7 @@ mod tests {
         assert_eq!(restored.state(), SupervisorState::RiskStopped);
         assert_eq!(restored.tracked_order_count(), 0);
         assert!(restored.on_reconnect().is_ok());
+        assert!(restored.mark_snapshot_loaded(1_001).is_ok());
         assert!(restored.reconciliation_clean().is_ok());
         assert_eq!(
             restored.evaluate("CXMTUSDT", OrderIntent::maker_buy(7, 100, 1), 1_001),
