@@ -32,7 +32,18 @@ pub struct FxQuote {
 
 impl FxQuote {
     pub fn convert_usdt_ticks_to_local(self, usdt_price_ticks: i64) -> Option<i64> {
-        if usdt_price_ticks <= 0 || self.midpoint_local_per_usdt_ppm <= 0 {
+        let expected_midpoint = i128::from(self.buy_local_per_usdt_ppm)
+            .checked_add(i128::from(self.sell_local_per_usdt_ppm))?
+            .checked_add(1)?
+            .checked_div(2)?;
+        if usdt_price_ticks <= 0
+            || self.buy_local_per_usdt_ppm <= 0
+            || self.sell_local_per_usdt_ppm <= 0
+            || self.midpoint_local_per_usdt_ppm <= 0
+            || i128::from(self.midpoint_local_per_usdt_ppm) != expected_midpoint
+            || self.observed_at_ms == 0
+            || self.source.trim().is_empty()
+        {
             return None;
         }
         let converted = i128::from(usdt_price_ticks)
