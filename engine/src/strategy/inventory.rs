@@ -14,14 +14,20 @@ impl InventoryState {
 
     pub fn can_buy(&self, quantity: i64) -> bool {
         self.max_position > 0
-            && self.position.checked_abs().is_some_and(|value| value <= self.max_position)
+            && self
+                .position
+                .checked_abs()
+                .is_some_and(|value| value <= self.max_position)
             && quantity >= 0
             && i128::from(self.position) + i128::from(quantity) <= i128::from(self.max_position)
     }
 
     pub fn can_sell(&self, quantity: i64) -> bool {
         self.max_position > 0
-            && self.position.checked_abs().is_some_and(|value| value <= self.max_position)
+            && self
+                .position
+                .checked_abs()
+                .is_some_and(|value| value <= self.max_position)
             && quantity >= 0
             && i128::from(self.position) - i128::from(quantity) >= -i128::from(self.max_position)
     }
