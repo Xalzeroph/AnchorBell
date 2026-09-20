@@ -163,9 +163,12 @@ pub fn reconcile(input: ReconciliationInput) -> Vec<ReconciliationAction> {
             from: input.local_position,
             to: input.remote_position,
         });
-        actions.push(ReconciliationAction::RecordExternalAdjustment {
-            delta: input.remote_position.saturating_sub(input.local_position),
-        });
+        let Some(delta) = input.remote_position.checked_sub(input.local_position) else {
+            return vec![ReconciliationAction::Halt {
+                reason: "position reconciliation delta overflowed",
+            }];
+        };
+        actions.push(ReconciliationAction::RecordExternalAdjustment { delta });
     }
     if actions.is_empty() {
         actions.push(ReconciliationAction::Continue);
