@@ -197,6 +197,8 @@ fn validated_constraints(input: &MakerExitInput) -> Result<ExitConstraints, Exit
         || constraints.max_quantity < constraints.min_quantity
         || constraints.quantity_step <= 0
         || constraints.min_notional <= 0
+        || constraints.observed_at_ms == 0
+        || constraints.max_age_ms == 0
         || constraints.observed_at_ms > input.now_ms
     {
         return Err(ExitBlockReason::InvalidConstraints);
