@@ -28,6 +28,7 @@ impl PreregistrationManifest {
             || self.min_effect_bps < 0
             || self.alpha_ppm == 0
             || self.alpha_ppm >= 1_000_000
+            || !self.sealed
         {
             return Err("invalid preregistration manifest");
         }
@@ -367,6 +368,23 @@ mod tests {
             alpha_ppm: 50_000,
             seed: 7,
             sealed: true,
+        };
+        assert_eq!(manifest.validate(), Err("invalid preregistration manifest"));
+        assert_eq!(manifest.digest(), Err("invalid preregistration manifest"));
+    }
+
+    #[test]
+    fn unsealed_preregistration_cannot_produce_a_digest() {
+        let manifest = PreregistrationManifest {
+            schema_version: VALIDATION_CONTRACT_SCHEMA_VERSION,
+            manifest_id: "m-unsealed".to_owned(),
+            strategy_version: "strategy-1".to_owned(),
+            data_digest: "sha256:data".to_owned(),
+            horizons_ms: vec![1_000],
+            min_effect_bps: 5,
+            alpha_ppm: 50_000,
+            seed: 7,
+            sealed: false,
         };
         assert_eq!(manifest.validate(), Err("invalid preregistration manifest"));
         assert_eq!(manifest.digest(), Err("invalid preregistration manifest"));
