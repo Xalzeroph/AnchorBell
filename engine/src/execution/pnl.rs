@@ -111,7 +111,10 @@ impl PnlLedger {
         unrealized_micros: i64,
         funding_micros: i64,
         fees_micros: i64,
-    ) {
+    ) -> bool {
+        if observed_at_ms < self.last_observed_at_ms {
+            return false;
+        }
         self.breakdown.realized_micros = realized_micros;
         self.breakdown.unrealized_micros = unrealized_micros;
         self.breakdown.funding_micros = funding_micros;
@@ -119,6 +122,7 @@ impl PnlLedger {
         self.breakdown.unknown_micros = 0;
         self.last_observed_at_ms = observed_at_ms;
         self.authoritative = true;
+        true
     }
 }
 
@@ -129,7 +133,7 @@ mod tests {
     #[test]
     fn total_is_explainable_and_fees_are_costs() {
         let mut ledger = PnlLedger::default();
-        ledger.apply_authoritative_snapshot(10, 100, 50, 20, 5);
+        assert!(ledger.apply_authoritative_snapshot(10, 100, 50, 20, 5));
         assert_eq!(ledger.breakdown().total_micros(), 165);
         assert!(ledger.is_authoritative());
     }
@@ -142,7 +146,7 @@ mod tests {
             amount_micros: 0,
         });
         assert!(!ledger.is_authoritative());
-        ledger.apply_authoritative_snapshot(20, 1, 2, 3, 4);
+        assert!(ledger.apply_authoritative_snapshot(20, 1, 2, 3, 4));
         assert!(ledger.is_authoritative());
         assert_eq!(ledger.breakdown().unknown_micros, 0);
     }
@@ -161,5 +165,15 @@ mod tests {
             amount_micros: 100,
         });
         assert_eq!(ledger.breakdown().realized_micros, 10);
+    }
+
+    #[test]
+    fn stale_authoritative_snapshot_does_not_rewind_pnl() {
+        let mut ledger = PnlLedger::default();
+        assert!(ledger.apply_authoritative_snapshot(20, 10, 20, 30, 4));
+        assert!(!ledger.apply_authoritative_snapshot(10, 100, 200, 300, 40));
+        assert_eq!(ledger.last_observed_at_ms(), 20);
+        assert_eq!(ledger.breakdown().realized_micros, 10);
+        assert_eq!(ledger.breakdown().unrealized_micros, 20);
     }
 }
