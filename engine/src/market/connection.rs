@@ -138,7 +138,11 @@ impl ConnectionSupervisor {
             return Some((ConnectionAction::Stop, Duration::ZERO));
         }
         let delay = self.policy.delay_for(self.attempts);
-        self.attempts = self.attempts.saturating_add(1);
+        let Some(attempts) = self.attempts.checked_add(1) else {
+            self.state = ConnectionState::Halted;
+            return Some((ConnectionAction::Stop, Duration::ZERO));
+        };
+        self.attempts = attempts;
         Some((ConnectionAction::Reconnect, delay))
     }
 
@@ -222,5 +226,17 @@ mod tests {
             supervisor.on_disconnect(),
             Some((ConnectionAction::Reconnect, Duration::from_millis(250)))
         );
+    }
+
+    #[test]
+    fn exhausted_attempt_counter_halts_instead_of_reusing_identity() {
+        let mut supervisor = ConnectionSupervisor::new(ReconnectPolicy::default());
+        supervisor.attempts = u32::MAX;
+        assert_eq!(
+            supervisor.on_disconnect(),
+            Some((ConnectionAction::Stop, Duration::ZERO))
+        );
+        assert_eq!(supervisor.state(), ConnectionState::Halted);
+        assert_eq!(supervisor.attempts(), u32::MAX);
     }
 }
