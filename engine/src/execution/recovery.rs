@@ -120,6 +120,13 @@ impl RecoveryMachine {
     }
 
     pub fn apply(&mut self, event: RecoveryEvent) -> Result<(), RecoveryError> {
+        if event == RecoveryEvent::ReconciliationClean
+            && !self.epoch.is_some_and(|epoch| {
+                epoch.snapshot_at_ms > 0 && epoch.snapshot_at_ms >= epoch.started_at_ms
+            })
+        {
+            return Err(RecoveryError::InvalidTransition);
+        }
         self.state = match (self.state, event) {
             (RecoveryState::Healthy, RecoveryEvent::ConnectionLost)
             | (RecoveryState::Resumed, RecoveryEvent::ConnectionLost) => RecoveryState::RiskStopped,
@@ -163,6 +170,7 @@ mod tests {
         machine.start_epoch(100);
         machine.apply(RecoveryEvent::ReconnectSucceeded).unwrap();
         machine.apply(RecoveryEvent::SnapshotLoaded).unwrap();
+        machine.record_snapshot(101);
         machine.apply(RecoveryEvent::ReconciliationClean).unwrap();
         assert!(machine.resume_gate_open());
         assert_eq!(machine.state(), RecoveryState::Resumed);
@@ -174,6 +182,7 @@ mod tests {
         machine.apply(RecoveryEvent::ReconnectSucceeded).unwrap();
         machine.apply(RecoveryEvent::PositionMismatch).unwrap();
         machine.apply(RecoveryEvent::ExternalStateAdopted).unwrap();
+        machine.record_snapshot(101);
         machine.apply(RecoveryEvent::ReconciliationClean).unwrap();
         assert_eq!(machine.state(), RecoveryState::Resumed);
     }
@@ -187,6 +196,7 @@ mod tests {
         machine.apply(RecoveryEvent::CancelComplete).unwrap();
         assert_eq!(machine.state(), RecoveryState::Synchronizing);
         machine.apply(RecoveryEvent::SnapshotLoaded).unwrap();
+        machine.record_snapshot(101);
         machine.apply(RecoveryEvent::ReconciliationClean).unwrap();
         assert_eq!(machine.state(), RecoveryState::Resumed);
     }
@@ -210,5 +220,21 @@ mod tests {
         machine.apply(RecoveryEvent::OperatorHalt).unwrap();
         assert_eq!(machine.state(), RecoveryState::Halted);
         assert!(!machine.resume_gate_open());
+    }
+
+    #[test]
+    fn reconciliation_requires_a_snapshot_from_the_current_epoch() {
+        let mut machine = RecoveryMachine::new();
+        machine.start_epoch(100);
+        machine.apply(RecoveryEvent::ReconnectSucceeded).unwrap();
+        machine.record_snapshot(99);
+        assert_eq!(
+            machine.apply(RecoveryEvent::ReconciliationClean),
+            Err(RecoveryError::InvalidTransition)
+        );
+        assert_eq!(machine.state(), RecoveryState::Synchronizing);
+        machine.record_snapshot(100);
+        machine.apply(RecoveryEvent::ReconciliationClean).unwrap();
+        assert_eq!(machine.state(), RecoveryState::Resumed);
     }
 }
