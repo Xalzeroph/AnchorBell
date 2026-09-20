@@ -39,10 +39,7 @@ impl FundingAwareRiskGate {
     }
 
     pub fn evaluate(&self, input: FundingRiskInput) -> FundingRiskAction {
-        if input.now_ms == 0
-            || input.market_event_at_ms == 0
-            || input.max_market_age_ms == 0
-        {
+        if input.now_ms == 0 || input.market_event_at_ms == 0 || input.max_market_age_ms == 0 {
             return FundingRiskAction::Halt;
         }
         let absolute_position = input.position.0.checked_abs().unwrap_or(i64::MAX);
