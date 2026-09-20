@@ -232,7 +232,11 @@ mod tests {
 
     #[test]
     fn fee_model_rejects_negative_fee_rates() {
-        let model = CostModel { maker_fee_numerator: -1, fee_denominator: 1_000, funding_ticks: 0 };
+        let model = CostModel {
+            maker_fee_numerator: -1,
+            fee_denominator: 1_000,
+            funding_ticks: 0,
+        };
         assert_eq!(model.fee_ticks(1_000), i64::MAX);
     }
 }
