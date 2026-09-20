@@ -123,9 +123,7 @@ impl LocalOrderBook {
         let last = self
             .last_update_id
             .ok_or(OrderBookError::SnapshotRequired)?;
-        let expected = last
-            .checked_add(1)
-            .ok_or(OrderBookError::InvalidSequence)?;
+        let expected = last.checked_add(1).ok_or(OrderBookError::InvalidSequence)?;
         if !bridges_snapshot(update, last) {
             self.valid = false;
             return Err(OrderBookError::SequenceGap {
@@ -191,9 +189,7 @@ impl LocalOrderBook {
         if update.final_update_id <= last {
             return Ok(DepthApplyResult::Duplicate);
         }
-        let expected = last
-            .checked_add(1)
-            .ok_or(OrderBookError::InvalidSequence)?;
+        let expected = last.checked_add(1).ok_or(OrderBookError::InvalidSequence)?;
         // The shared bridge rule applies only to the first diff after the
         // snapshot. For later diffs, pu is the authoritative continuity
         // check; U may legitimately jump because one event can cover a
