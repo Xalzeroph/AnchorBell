@@ -70,7 +70,10 @@ impl SessionCheckpoint {
         }
         if self.environment.trim().is_empty()
             || self.symbol.trim().is_empty()
-            || self.portfolio_positions.keys().any(|key| key.trim().is_empty())
+            || self
+                .portfolio_positions
+                .keys()
+                .any(|key| key.trim().is_empty())
             || self.working_order_ids.iter().any(|id| id.trim().is_empty())
             || self
                 .working_order_ids
