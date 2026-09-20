@@ -36,6 +36,12 @@ pub fn dynamic_weights(
     {
         return Err("dynamic capital weight bounds are invalid");
     }
+    if inputs
+        .keys()
+        .any(|symbol| symbol.trim().is_empty() || symbol.trim() != symbol)
+    {
+        return Err("dynamic capital symbols must be canonical and non-empty");
+    }
     if !inputs.values().any(|input| input.eligible) {
         return Err("dynamic capital has no eligible symbols");
     }
@@ -204,5 +210,22 @@ mod tests {
                 Err("dynamic capital risk must be positive")
             );
         }
+    }
+
+    #[test]
+    fn noncanonical_symbol_identity_is_rejected() {
+        let inputs = [(
+            " BTCUSDT ".to_owned(),
+            CapitalRiskInput {
+                risk_bps: 10,
+                eligible: true,
+            },
+        )]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            dynamic_weights(&inputs, 0, 10_000),
+            Err("dynamic capital symbols must be canonical and non-empty")
+        );
     }
 }
