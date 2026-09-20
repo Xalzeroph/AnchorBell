@@ -43,6 +43,8 @@ pub enum MarketTruthError {
     Stale,
     #[error("market quote or price is invalid")]
     InvalidMarket,
+    #[error("market symbol changed within a truth stream")]
+    SymbolMismatch,
 }
 
 #[derive(Debug, Default)]
@@ -69,6 +71,9 @@ impl MarketTruthState {
             return Err(MarketTruthError::Stale);
         }
         if let Some(previous) = &self.snapshot {
+            if previous.symbol != payload.symbol.trim() {
+                return Err(MarketTruthError::SymbolMismatch);
+            }
             if event.sequence <= previous.sequence || event.observed_at_ms < previous.watermark_ms {
                 return Err(MarketTruthError::SequenceRegression);
             }
@@ -81,7 +86,7 @@ impl MarketTruthState {
             return Err(MarketTruthError::InvalidMarket);
         }
         self.snapshot = Some(MarketTruthSnapshot {
-            symbol: payload.symbol.clone(),
+            symbol: payload.symbol.trim().to_ascii_uppercase(),
             bid,
             ask,
             index_price,
@@ -153,6 +158,11 @@ mod tests {
         assert_eq!(
             state.apply(&crossed, 102, 5),
             Err(MarketTruthError::InvalidMarket)
+        );
+        let other_symbol = quote_event("run", "ETHUSDT", 4, 103, 99, 101, 100, 100);
+        assert_eq!(
+            state.apply(&other_symbol, 103, 5),
+            Err(MarketTruthError::SymbolMismatch)
         );
     }
 }
