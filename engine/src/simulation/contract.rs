@@ -92,8 +92,14 @@ impl SimulationRunManifest {
         ];
         if self.schema_version != SIMULATION_MANIFEST_SCHEMA_VERSION
             || required.iter().any(|value| value.trim().is_empty())
-            || self.parent_policy_id.as_ref().is_some_and(|value| value.trim().is_empty())
-            || self.rollback_target.as_ref().is_some_and(|value| value.trim().is_empty())
+            || self
+                .parent_policy_id
+                .as_ref()
+                .is_some_and(|value| value.trim().is_empty())
+            || self
+                .rollback_target
+                .as_ref()
+                .is_some_and(|value| value.trim().is_empty())
             || self.effective_from_ms < self.created_at_ms
             || self
                 .effective_until_ms
