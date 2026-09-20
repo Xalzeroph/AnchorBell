@@ -103,6 +103,7 @@ pub struct EvidenceAccumulator {
 impl EvidenceAccumulator {
     pub fn new(config: EvidenceConfig) -> Self {
         let mut normalized = config;
+        normalized.horizons_ms.retain(|horizon| *horizon > 0);
         normalized.horizons_ms.sort_unstable();
         normalized.horizons_ms.dedup();
         if normalized.horizons_ms.is_empty() {
@@ -512,5 +513,14 @@ mod tests {
         let ready = accumulator.summary();
         assert!(ready.anchor_authority_passed);
         assert_eq!(ready.status, "insufficient_data");
+    }
+
+    #[test]
+    fn zero_horizons_cannot_create_instant_labels() {
+        let accumulator = EvidenceAccumulator::new(EvidenceConfig {
+            horizons_ms: vec![0, 1_000, 0],
+            ..EvidenceConfig::default()
+        });
+        assert_eq!(accumulator.config.horizons_ms, vec![1_000]);
     }
 }
