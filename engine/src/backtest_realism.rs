@@ -31,13 +31,12 @@ impl QueueModel {
             || book.bid_price_ticks <= 0
             || book.ask_price_ticks < book.bid_price_ticks
             || quote.price_ticks != quoted_level
+            || self.visible_ahead < 0
+            || self.trade_through < 0
         {
             return 0;
         }
-        let required_ahead = self
-            .visible_ahead
-            .max(0)
-            .saturating_add(self.trade_through.max(0));
+        let required_ahead = self.visible_ahead.saturating_add(self.trade_through);
         if aggressed_quantity <= required_ahead {
             return 0;
         }
@@ -172,6 +171,33 @@ mod tests {
             10,
         );
         assert_eq!(fill, 0);
+    }
+
+    #[test]
+    fn queue_model_rejects_negative_queue_evidence() {
+        let book = TopOfBook {
+            bid_price_ticks: 100,
+            ask_price_ticks: 101,
+            bid_quantity: 10,
+            ask_quantity: 10,
+        };
+        let quote = MakerQuote {
+            side: Side::Buy,
+            price_ticks: 100,
+            quantity: 5,
+        };
+        for queue in [
+            QueueModel {
+                visible_ahead: -1,
+                trade_through: 0,
+            },
+            QueueModel {
+                visible_ahead: 0,
+                trade_through: -1,
+            },
+        ] {
+            assert_eq!(queue.fill_quantity(quote, book, 10), 0);
+        }
     }
 
     #[test]
