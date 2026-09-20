@@ -510,11 +510,15 @@ mod tests {
 
     #[test]
     fn zero_observation_time_is_not_authoritative() {
-        assert!(AdjustedReference::from_inputs(ReferenceInputs {
-            close_price: PriceTicks(100), quote_per_unit_ppm: 1_000_000,
-            corporate_action_factor_ppm: 1_000_000, carry_ppm: 0,
-            observed_at_ms: 0, valid_until_ms: 100,
-        }).is_none());
+        let input = ReferenceInputs {
+            close_price: PriceTicks(100),
+            quote_per_unit_ppm: 1_000_000,
+            corporate_action_factor_ppm: 1_000_000,
+            carry_ppm: 0,
+            observed_at_ms: 0,
+            valid_until_ms: 100,
+        };
+        assert!(AdjustedReference::from_inputs(input).is_none());
     }
 
     #[test]
