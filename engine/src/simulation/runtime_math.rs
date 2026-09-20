@@ -1,5 +1,13 @@
 use super::*;
 
+fn midpoint_ticks(bid: i64, ask: i64) -> Option<i64> {
+    if bid <= 0 || ask < bid {
+        return None;
+    }
+    let midpoint = i128::from(bid) + (i128::from(ask) - i128::from(bid)) / 2;
+    i64::try_from(midpoint).ok()
+}
+
 pub(super) fn edge_pico_bps(numerator_price: i64, denominator_price: i64) -> Option<i64> {
     if numerator_price <= 0 || denominator_price <= 0 {
         return None;
@@ -18,7 +26,7 @@ pub(super) fn fair_value_for_state(state: &SimulationSymbolState) -> Option<Fair
     let book = state.book?;
     let index = state.index_price_ticks?;
     let mark = state.mark_price_ticks?;
-    let mid = book.bid_price_ticks.checked_add(book.ask_price_ticks)? / 2;
+    let mid = midpoint_ticks(book.bid_price_ticks, book.ask_price_ticks)?;
     FairValueEstimate::from_market_precise_with_anchor_lifetime_and_age(
         crate::strategy::PriceTicks(state.anchor.close_price_ticks),
         crate::strategy::PriceTicks(index),
@@ -163,7 +171,8 @@ pub(super) fn dynamic_threshold_diagnostic_for(
     let deadline_risk_pico_bps = if variant.uses_funding_controller() {
         0
     } else if state.next_funding_time_ms > timestamp_ms {
-        let mid_price_ticks = (book.bid_price_ticks + book.ask_price_ticks) / 2;
+        let mid_price_ticks =
+            midpoint_ticks(book.bid_price_ticks, book.ask_price_ticks).unwrap_or(0);
         let signal_side = fair_value_for_state(state)
             .map(|estimate| {
                 if estimate.price.0 > mid_price_ticks {
@@ -902,7 +911,9 @@ pub(super) fn m7_warmup_probe_admissible(
     else {
         return false;
     };
-    let mid = book.bid_price_ticks.saturating_add(book.ask_price_ticks) / 2;
+    let Some(mid) = midpoint_ticks(book.bid_price_ticks, book.ask_price_ticks) else {
+        return false;
+    };
     if mid <= 0 || fair_value_ticks <= 0 || entry_floor_bps < 0 {
         return false;
     }
@@ -1478,4 +1489,18 @@ pub(super) fn simulation_session_allows_entry(symbol: &str, timestamp_ms: u64) -
         calendar.detailed_state_at(weekday, minute, false, 30, true),
         VenueSessionState::Closed | VenueSessionState::MiddayBreak
     )
+}
+
+#[cfg(test)]
+mod arithmetic_tests {
+    use super::midpoint_ticks;
+
+    #[test]
+    fn midpoint_preserves_extreme_valid_prices() {
+        assert_eq!(
+            midpoint_ticks(i64::MAX - 2, i64::MAX),
+            Some(i64::MAX - 1)
+        );
+        assert_eq!(midpoint_ticks(2, 1), None);
+    }
 }
