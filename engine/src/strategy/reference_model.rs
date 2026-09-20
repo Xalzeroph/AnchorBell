@@ -206,6 +206,7 @@ impl FairValueEstimate {
             .any(|value| *value <= 0)
             || volatility_pico_bps < 0
             || spread_pico_bps < 0
+            || (anchor_observed_at_ms > 0 && now_ms < anchor_observed_at_ms)
         {
             return None;
         }
@@ -482,6 +483,23 @@ mod tests {
         assert!(stale.price.0 > fresh.price.0);
         assert!(stale.price.0 > 120_000);
         assert!(stale.confidence_bps < fresh.confidence_bps);
+    }
+
+    #[test]
+    fn future_anchor_observation_is_rejected() {
+        assert!(FairValueEstimate::from_market_precise_with_anchor_lifetime_and_age(
+            PriceTicks(100_000),
+            PriceTicks(100_010),
+            PriceTicks(100_020),
+            PriceTicks(100_015),
+            5 * PICO_BPS_SCALE as i64,
+            2 * PICO_BPS_SCALE as i64,
+            101,
+            1_101,
+            100,
+            1_000,
+        )
+        .is_none());
     }
 
     #[test]
