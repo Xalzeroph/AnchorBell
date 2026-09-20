@@ -55,6 +55,8 @@ pub struct UnifiedOrderState {
 pub enum LifecycleContractError {
     #[error("order identity is empty")]
     EmptyIdentity,
+    #[error("order average price is invalid")]
+    InvalidPrice,
     #[error("order quantity cannot be negative")]
     NegativeQuantity,
     #[error("order lifecycle regressed")]
@@ -65,7 +67,8 @@ pub enum LifecycleContractError {
 
 impl UnifiedOrderEvent {
     pub fn validate(&self) -> Result<(), LifecycleContractError> {
-        if self.run_id.trim().is_empty()
+        if self.event_id.trim().is_empty()
+            || self.run_id.trim().is_empty()
             || self.client_order_id.trim().is_empty()
             || self.symbol.trim().is_empty()
         {
@@ -73,6 +76,9 @@ impl UnifiedOrderEvent {
         }
         if self.cumulative_quantity < 0 {
             return Err(LifecycleContractError::NegativeQuantity);
+        }
+        if self.average_price_ticks.is_some_and(|price| price <= 0) {
+            return Err(LifecycleContractError::InvalidPrice);
         }
         Ok(())
     }
@@ -142,5 +148,15 @@ mod tests {
             state.apply(&event(OrderLifecycleState::Accepted, 3, 10)),
             Err(LifecycleContractError::StateRegression)
         );
+    }
+
+    #[test]
+    fn lifecycle_rejects_missing_event_identity_and_invalid_price() {
+        let mut invalid = event(OrderLifecycleState::Accepted, 1, 0);
+        invalid.event_id = "  ".into();
+        assert_eq!(invalid.validate(), Err(LifecycleContractError::EmptyIdentity));
+        invalid.event_id = "event-1".into();
+        invalid.average_price_ticks = Some(0);
+        assert_eq!(invalid.validate(), Err(LifecycleContractError::InvalidPrice));
     }
 }
