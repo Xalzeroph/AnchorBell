@@ -85,6 +85,7 @@ impl MethodSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MethodGraphError {
     InvalidId,
+    InvalidMetadata,
     DuplicateMethod,
     MissingParent(String),
     ImmutableOverride(String),
@@ -114,6 +115,13 @@ impl MethodRegistry {
     }
 
     pub fn register(&mut self, spec: MethodSpec) -> Result<(), MethodGraphError> {
+        let invalid = |value: &str| value.trim().is_empty() || value.trim() != value;
+        if spec.overlays.iter().any(|value| invalid(value))
+            || spec.required_features.iter().any(|value| invalid(value))
+            || spec.overrides.iter().any(|value| invalid(value))
+        {
+            return Err(MethodGraphError::InvalidMetadata);
+        }
         if self.specs.contains_key(&spec.id) {
             return Err(MethodGraphError::DuplicateMethod);
         }
@@ -276,5 +284,16 @@ mod tests {
             registry.register(missing),
             Err(MethodGraphError::MissingParent(_))
         ));
+    }
+
+    #[test]
+    fn blank_or_noncanonical_metadata_is_rejected() {
+        let mut registry = MethodRegistry::new(Vec::<String>::new());
+        let spec = MethodSpec::root(MethodId::new("M1").unwrap(), MethodLayer::Signal)
+            .with_overlay(" overlay ");
+        assert_eq!(
+            registry.register(spec),
+            Err(MethodGraphError::InvalidMetadata)
+        );
     }
 }
