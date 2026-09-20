@@ -129,14 +129,15 @@ impl CalibrationState {
         self.frozen = !enabled;
     }
 
-    fn touch(&mut self, time: u64) {
-        if time == 0 {
-            return;
+    fn touch(&mut self, time: u64) -> bool {
+        if time == 0 || (self.last_event_time_ms > 0 && time < self.last_event_time_ms) {
+            return false;
         }
         if self.first_event_time_ms == 0 {
             self.first_event_time_ms = time;
         }
         self.last_event_time_ms = self.last_event_time_ms.max(time);
+        true
     }
 
     fn push<T>(samples: &mut VecDeque<T>, value: T) {
@@ -153,10 +154,9 @@ impl CalibrationState {
         spread: Option<i64>,
         residual: Option<i64>,
     ) {
-        if self.frozen {
+        if self.frozen || !self.touch(time) {
             return;
         }
-        self.touch(time);
         if let Some(value) = ret.filter(|value| *value >= 0) {
             Self::push(&mut self.return_abs_pico_bps, value);
         }
@@ -191,10 +191,9 @@ impl CalibrationState {
     }
 
     fn observe_order_placed_inner(&mut self, time: u64, side: Option<Side>) {
-        if self.frozen {
+        if self.frozen || !self.touch(time) {
             return;
         }
-        self.touch(time);
         self.orders_placed = self.orders_placed.saturating_add(1);
         Self::push(&mut self.order_placed_times_ms, time);
         if let Some(side) = side {
@@ -232,10 +231,9 @@ impl CalibrationState {
         quantity: i64,
         displayed_depth: i64,
     ) {
-        if self.frozen {
+        if self.frozen || !self.touch(time) {
             return;
         }
-        self.touch(time);
         self.fill_events = self.fill_events.saturating_add(1);
         Self::push(&mut self.fill_times_ms, time);
         if let Some(side) = side {
@@ -255,27 +253,25 @@ impl CalibrationState {
     }
 
     pub fn observe_order_terminal(&mut self, time: u64, placed_at: u64) {
-        if self.frozen {
+        if self.frozen || !self.touch(time) {
             return;
         }
-        self.touch(time);
         self.completed_orders = self.completed_orders.saturating_add(1);
         if time >= placed_at {
             Self::push(&mut self.order_wait_ms, time.saturating_sub(placed_at));
         }
     }
 
-    pub fn observe_markout(&mut self, time: u64, markout: i64) {
-        if self.frozen {
-            return;
+    pub fn observe_markout(&mut self, time: u64, markout: i64) -> bool {
+        if self.frozen || !self.touch(time) {
+            return false;
         }
-        self.touch(time);
         Self::push(&mut self.adverse_markout_pico_bps, markout.max(0));
+        true
     }
 
     pub fn observe_directional_markout(&mut self, time: u64, side: Side, markout: i64) {
-        self.observe_markout(time, markout);
-        if self.frozen {
+        if !self.observe_markout(time, markout) {
             return;
         }
         match side {
@@ -869,6 +865,22 @@ mod tests {
         let snapshot = state.snapshot(2_000_000_000_000);
         assert_eq!(snapshot.status, CalibrationStatus::InsufficientHistory);
         assert!(snapshot.reason.contains("effective_sample_size"));
+    }
+
+    #[test]
+    fn out_of_order_observations_do_not_pollute_calibration() {
+        let mut state = CalibrationState::new("TESTUSDT");
+        state.observe_market(20, Some(1), Some(2), Some(3));
+        state.observe_order_placed(10);
+        state.observe_fill(10, 5, 1, 10);
+        state.observe_order_terminal(10, 5);
+        state.observe_directional_markout(10, Side::Buy, 4);
+        assert_eq!(state.last_event_time_ms, 20);
+        assert_eq!(state.orders_placed, 0);
+        assert_eq!(state.fill_events, 0);
+        assert_eq!(state.completed_orders, 0);
+        assert!(state.adverse_markout_pico_bps.is_empty());
+        assert!(state.adverse_markout_buy_pico_bps.is_empty());
     }
 }
 
