@@ -79,6 +79,49 @@ impl SimulationRunManifest {
         self.rollback_target = rollback_target;
         self
     }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let required = [
+            self.run_id.as_str(),
+            self.mode.as_str(),
+            self.policy_id.as_str(),
+            self.parameter_digest.as_str(),
+            self.data_digest.as_str(),
+            self.approval_state.as_str(),
+            self.build_identity.as_str(),
+        ];
+        if self.schema_version != SIMULATION_MANIFEST_SCHEMA_VERSION
+            || required.iter().any(|value| value.trim().is_empty())
+            || self.parent_policy_id.as_ref().is_some_and(|value| value.trim().is_empty())
+            || self.rollback_target.as_ref().is_some_and(|value| value.trim().is_empty())
+            || self.effective_from_ms < self.created_at_ms
+            || self
+                .effective_until_ms
+                .is_some_and(|until| until <= self.effective_from_ms)
+            || self.symbols.is_empty()
+            || self.policy_variants.is_empty()
+        {
+            return Err("simulation manifest contains invalid identity or time bounds");
+        }
+        let symbols = self
+            .symbols
+            .iter()
+            .map(|value| value.trim().to_ascii_uppercase())
+            .collect::<std::collections::BTreeSet<_>>();
+        let variants = self
+            .policy_variants
+            .iter()
+            .map(|value| value.trim())
+            .collect::<std::collections::BTreeSet<_>>();
+        if symbols.len() != self.symbols.len()
+            || symbols.contains("")
+            || variants.len() != self.policy_variants.len()
+            || variants.contains("")
+        {
+            return Err("simulation manifest contains blank or duplicate collections");
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -108,5 +151,20 @@ mod tests {
         assert_eq!(manifest.policy_variants, vec!["baseline"]);
         assert!(!SimulationRunManifest::compiled_build_identity().is_empty());
         assert!(!SimulationRunManifest::compiled_build_identity().contains("unknown-build"));
+        assert!(manifest.validate().is_ok());
+    }
+
+    #[test]
+    fn manifest_rejects_ambiguous_collections_and_time_bounds() {
+        let mut manifest = SimulationRunManifest::new(
+            "run-001",
+            "batch",
+            "policy-v1",
+            42,
+            vec!["CXMTUSDT".to_owned(), " cxmtusdt ".to_owned()],
+            vec!["baseline".to_owned()],
+        );
+        manifest.effective_until_ms = Some(42);
+        assert!(manifest.validate().is_err());
     }
 }
