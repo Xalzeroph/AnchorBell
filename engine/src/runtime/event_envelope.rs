@@ -45,6 +45,9 @@ impl<T> EventEnvelope<T> {
         if self.received_at_ms < self.observed_at_ms {
             return Err(EnvelopeError::ClockRegression);
         }
+        if self.observed_at_ms == 0 || self.received_at_ms == 0 {
+            return Err(EnvelopeError::ClockRegression);
+        }
         if matches!(self.quality, DataQuality::Invalid) {
             return Err(EnvelopeError::InvalidQuality);
         }
@@ -147,5 +150,12 @@ mod tests {
         candidate = event(1);
         candidate.causality_id = "\t".into();
         assert_eq!(candidate.validate(), Err(EnvelopeError::MissingCausality));
+    }
+
+    #[test]
+    fn envelope_rejects_zero_timestamps() {
+        let mut candidate = event(1);
+        candidate.observed_at_ms = 0;
+        assert_eq!(candidate.validate(), Err(EnvelopeError::ClockRegression));
     }
 }
