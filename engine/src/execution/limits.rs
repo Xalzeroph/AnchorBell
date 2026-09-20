@@ -14,6 +14,8 @@ pub struct OrderLimits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LimitError {
     NonPositive,
+    InvalidLimits,
+    InvalidBook,
     PriceOutOfRange,
     PriceNotOnTick,
     QuantityOutOfRange,
@@ -31,6 +33,17 @@ impl OrderLimits {
         best_bid_ticks: i64,
         best_ask_ticks: i64,
     ) -> Result<(), LimitError> {
+        if self.min_price_ticks <= 0
+            || self.max_price_ticks < self.min_price_ticks
+            || self.min_quantity <= 0
+            || self.max_quantity < self.min_quantity
+            || self.min_notional_ticks < 0
+        {
+            return Err(LimitError::InvalidLimits);
+        }
+        if best_bid_ticks <= 0 || best_ask_ticks <= best_bid_ticks {
+            return Err(LimitError::InvalidBook);
+        }
         if price_ticks <= 0 || quantity <= 0 {
             return Err(LimitError::NonPositive);
         }
@@ -107,6 +120,22 @@ mod tests {
             }
             .validate(Side::Buy, 995, 10, 990, 1_000),
             Err(LimitError::NotionalTooSmall)
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_limits_and_market_books() {
+        assert_eq!(
+            OrderLimits {
+                max_quantity: 5,
+                ..limits()
+            }
+            .validate(Side::Buy, 995, 10, 990, 1_000),
+            Err(LimitError::InvalidLimits)
+        );
+        assert_eq!(
+            limits().validate(Side::Buy, 995, 10, 1_000, 1_000),
+            Err(LimitError::InvalidBook)
         );
     }
 }
