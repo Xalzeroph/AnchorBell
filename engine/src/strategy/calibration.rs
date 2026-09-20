@@ -248,10 +248,7 @@ impl CalibrationState {
         displayed_depth: i64,
     ) {
         if self.frozen
-            || self
-                .fill_times_ms
-                .back()
-                .is_some_and(|last| time < *last)
+            || self.fill_times_ms.back().is_some_and(|last| time < *last)
             || !self.touch(time)
         {
             return;
@@ -275,10 +272,7 @@ impl CalibrationState {
     }
 
     pub fn observe_order_terminal(&mut self, time: u64, placed_at: u64) {
-        if self.frozen
-            || time < self.last_order_terminal_event_time_ms
-            || !self.touch(time)
-        {
+        if self.frozen || time < self.last_order_terminal_event_time_ms || !self.touch(time) {
             return;
         }
         self.last_order_terminal_event_time_ms = time;
