@@ -169,7 +169,6 @@ impl StrategyProfile {
             return Err("strategy profile symbols must be non-empty and unique".into());
         }
         if self.entry_threshold_bps < 0
-            || self.duration_secs == 0
             || self.threshold_scale_ppm <= 0
             || self.threshold_scale_ppm > 1_000_000
             || self.max_position <= 0
@@ -377,9 +376,9 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../config/anchorbell-simulation.json");
         let profile = StrategyProfile::load(path).unwrap();
 
-        let mut zero_duration = profile.clone();
-        zero_duration.duration_secs = 0;
-        assert!(zero_duration.validate().is_err());
+        let mut zero_timeout = profile.clone();
+        zero_timeout.connect_timeout_ms = 0;
+        assert!(zero_timeout.validate().is_err());
 
         let mut negative_queue = profile;
         negative_queue.queue_ahead = -1;
