@@ -67,7 +67,11 @@ pub struct ConnectionSupervisor {
 
 impl ConnectionSupervisor {
     pub fn new(policy: ReconnectPolicy) -> Self {
-        let policy = if policy.validate() { policy } else { ReconnectPolicy::default() };
+        let policy = if policy.validate() {
+            policy
+        } else {
+            ReconnectPolicy::default()
+        };
         Self {
             state: ConnectionState::Disconnected,
             attempts: 0,
