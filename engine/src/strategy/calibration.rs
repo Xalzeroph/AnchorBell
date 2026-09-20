@@ -88,6 +88,12 @@ pub struct CalibrationState {
     pub adverse_markout_buy_pico_bps: VecDeque<i64>,
     #[serde(default)]
     pub adverse_markout_sell_pico_bps: VecDeque<i64>,
+    #[serde(default)]
+    pub last_market_event_time_ms: u64,
+    #[serde(default)]
+    pub last_order_terminal_event_time_ms: u64,
+    #[serde(default)]
+    pub last_markout_event_time_ms: u64,
     pub last_residual_abs_pico_bps: Option<i64>,
     pub last_residual_event_time_ms: Option<u64>,
     #[serde(skip)]
@@ -119,6 +125,9 @@ impl CalibrationState {
             adverse_markout_pico_bps: VecDeque::new(),
             adverse_markout_buy_pico_bps: VecDeque::new(),
             adverse_markout_sell_pico_bps: VecDeque::new(),
+            last_market_event_time_ms: 0,
+            last_order_terminal_event_time_ms: 0,
+            last_markout_event_time_ms: 0,
             last_residual_abs_pico_bps: None,
             last_residual_event_time_ms: None,
             frozen: false,
@@ -130,10 +139,10 @@ impl CalibrationState {
     }
 
     fn touch(&mut self, time: u64) -> bool {
-        if time == 0 || (self.last_event_time_ms > 0 && time < self.last_event_time_ms) {
+        if time == 0 {
             return false;
         }
-        if self.first_event_time_ms == 0 {
+        if self.first_event_time_ms == 0 || time < self.first_event_time_ms {
             self.first_event_time_ms = time;
         }
         self.last_event_time_ms = self.last_event_time_ms.max(time);
@@ -154,9 +163,10 @@ impl CalibrationState {
         spread: Option<i64>,
         residual: Option<i64>,
     ) {
-        if self.frozen || !self.touch(time) {
+        if self.frozen || time < self.last_market_event_time_ms || !self.touch(time) {
             return;
         }
+        self.last_market_event_time_ms = time;
         if let Some(value) = ret.filter(|value| *value >= 0) {
             Self::push(&mut self.return_abs_pico_bps, value);
         }
@@ -191,7 +201,13 @@ impl CalibrationState {
     }
 
     fn observe_order_placed_inner(&mut self, time: u64, side: Option<Side>) {
-        if self.frozen || !self.touch(time) {
+        if self.frozen
+            || self
+                .order_placed_times_ms
+                .back()
+                .is_some_and(|last| time < *last)
+            || !self.touch(time)
+        {
             return;
         }
         self.orders_placed = self.orders_placed.saturating_add(1);
@@ -231,7 +247,13 @@ impl CalibrationState {
         quantity: i64,
         displayed_depth: i64,
     ) {
-        if self.frozen || !self.touch(time) {
+        if self.frozen
+            || self
+                .fill_times_ms
+                .back()
+                .is_some_and(|last| time < *last)
+            || !self.touch(time)
+        {
             return;
         }
         self.fill_events = self.fill_events.saturating_add(1);
@@ -253,9 +275,13 @@ impl CalibrationState {
     }
 
     pub fn observe_order_terminal(&mut self, time: u64, placed_at: u64) {
-        if self.frozen || !self.touch(time) {
+        if self.frozen
+            || time < self.last_order_terminal_event_time_ms
+            || !self.touch(time)
+        {
             return;
         }
+        self.last_order_terminal_event_time_ms = time;
         self.completed_orders = self.completed_orders.saturating_add(1);
         if time >= placed_at {
             Self::push(&mut self.order_wait_ms, time.saturating_sub(placed_at));
@@ -263,9 +289,10 @@ impl CalibrationState {
     }
 
     pub fn observe_markout(&mut self, time: u64, markout: i64) -> bool {
-        if self.frozen || !self.touch(time) {
+        if self.frozen || time < self.last_markout_event_time_ms || !self.touch(time) {
             return false;
         }
+        self.last_markout_event_time_ms = time;
         Self::push(&mut self.adverse_markout_pico_bps, markout.max(0));
         true
     }
@@ -871,16 +898,20 @@ mod tests {
     fn out_of_order_observations_do_not_pollute_calibration() {
         let mut state = CalibrationState::new("TESTUSDT");
         state.observe_market(20, Some(1), Some(2), Some(3));
+        state.observe_order_placed(20);
+        state.observe_fill(20, 15, 1, 10);
+        state.observe_order_terminal(20, 15);
+        state.observe_directional_markout(20, Side::Buy, 4);
         state.observe_order_placed(10);
         state.observe_fill(10, 5, 1, 10);
         state.observe_order_terminal(10, 5);
         state.observe_directional_markout(10, Side::Buy, 4);
         assert_eq!(state.last_event_time_ms, 20);
-        assert_eq!(state.orders_placed, 0);
-        assert_eq!(state.fill_events, 0);
-        assert_eq!(state.completed_orders, 0);
-        assert!(state.adverse_markout_pico_bps.is_empty());
-        assert!(state.adverse_markout_buy_pico_bps.is_empty());
+        assert_eq!(state.orders_placed, 1);
+        assert_eq!(state.fill_events, 1);
+        assert_eq!(state.completed_orders, 1);
+        assert_eq!(state.adverse_markout_pico_bps.len(), 1);
+        assert_eq!(state.adverse_markout_buy_pico_bps.len(), 1);
     }
 }
 
