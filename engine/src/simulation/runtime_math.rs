@@ -1497,10 +1497,7 @@ mod arithmetic_tests {
 
     #[test]
     fn midpoint_preserves_extreme_valid_prices() {
-        assert_eq!(
-            midpoint_ticks(i64::MAX - 2, i64::MAX),
-            Some(i64::MAX - 1)
-        );
+        assert_eq!(midpoint_ticks(i64::MAX - 2, i64::MAX), Some(i64::MAX - 1));
         assert_eq!(midpoint_ticks(2, 1), None);
     }
 }
