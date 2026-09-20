@@ -7,7 +7,11 @@ type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SigningError {
+    EmptyApiKey,
     EmptySecret,
+    InvalidTimestamp,
+    InvalidReceiveWindow,
+    ReservedParameter,
     InvalidSecret,
 }
 
@@ -38,6 +42,24 @@ pub fn signed_params(
     timestamp_ms: u64,
     recv_window_ms: u64,
 ) -> Result<BTreeMap<String, String>, SigningError> {
+    if api_key.trim().is_empty() {
+        return Err(SigningError::EmptyApiKey);
+    }
+    if timestamp_ms == 0 {
+        return Err(SigningError::InvalidTimestamp);
+    }
+    if recv_window_ms == 0 {
+        return Err(SigningError::InvalidReceiveWindow);
+    }
+    if params
+        .get("apiKey")
+        .is_some_and(|existing| existing != api_key)
+        || ["timestamp", "recvWindow", "signature"]
+            .iter()
+            .any(|key| params.contains_key(*key))
+    {
+        return Err(SigningError::ReservedParameter);
+    }
     params.insert("apiKey".into(), api_key.into());
     params.insert("timestamp".into(), timestamp_ms.to_string());
     params.insert("recvWindow".into(), recv_window_ms.to_string());
@@ -88,5 +110,27 @@ mod tests {
         assert_eq!(signed.get("timestamp"), Some(&"100".to_string()));
         assert_eq!(signed.get("recvWindow"), Some(&"5000".to_string()));
         assert_eq!(signed.get("signature").map(String::len), Some(64));
+    }
+
+    #[test]
+    fn rejects_invalid_or_prepopulated_authentication_fields() {
+        assert_eq!(
+            signed_params(BTreeMap::new(), " ", "secret", 1, 1),
+            Err(SigningError::EmptyApiKey)
+        );
+        assert_eq!(
+            signed_params(BTreeMap::new(), "key", "secret", 0, 1),
+            Err(SigningError::InvalidTimestamp)
+        );
+        assert_eq!(
+            signed_params(BTreeMap::new(), "key", "secret", 1, 0),
+            Err(SigningError::InvalidReceiveWindow)
+        );
+        let mut params = BTreeMap::new();
+        params.insert("signature".into(), "caller-value".into());
+        assert_eq!(
+            signed_params(params, "key", "secret", 1, 1),
+            Err(SigningError::ReservedParameter)
+        );
     }
 }
