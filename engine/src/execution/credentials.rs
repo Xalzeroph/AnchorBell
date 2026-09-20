@@ -39,10 +39,10 @@ impl BinanceCredentials {
     }
 
     pub fn from_values(api_key: String, api_secret: String) -> Result<Self, CredentialsError> {
-        if api_key.is_empty() {
+        if api_key.trim().is_empty() {
             return Err(CredentialsError::EmptyApiKey);
         }
-        if api_secret.is_empty() {
+        if api_secret.trim().is_empty() {
             return Err(CredentialsError::EmptyApiSecret);
         }
         Ok(Self {
@@ -64,6 +64,14 @@ mod tests {
         );
         assert_eq!(
             BinanceCredentials::from_values("key".into(), String::new()),
+            Err(CredentialsError::EmptyApiSecret)
+        );
+        assert_eq!(
+            BinanceCredentials::from_values(" \t".into(), "secret".into()),
+            Err(CredentialsError::EmptyApiKey)
+        );
+        assert_eq!(
+            BinanceCredentials::from_values("key".into(), " \n".into()),
             Err(CredentialsError::EmptyApiSecret)
         );
     }
