@@ -155,8 +155,8 @@ mod tests {
         )
         .with_lineage(
             Some("policy-v0".to_owned()),
-            "sha256:params",
-            "sha256:data",
+            format!("sha256:{}", "0".repeat(64)),
+            format!("sha256:{}", "1".repeat(64)),
             "isolated",
             Some("policy-v0".to_owned()),
         );
