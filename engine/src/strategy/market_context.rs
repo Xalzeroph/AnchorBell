@@ -20,10 +20,7 @@ impl MarketContext {
     }
 
     pub fn deviation_bps(&self) -> i64 {
-        if self.index_price <= 0
-            || self.best_bid <= 0
-            || self.best_ask < self.best_bid
-        {
+        if self.index_price <= 0 || self.best_bid <= 0 || self.best_ask < self.best_bid {
             return 0;
         }
 
