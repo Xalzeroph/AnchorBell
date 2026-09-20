@@ -214,6 +214,9 @@ mod tests {
             ..ReconnectPolicy::default()
         };
         let mut supervisor = ConnectionSupervisor::new(policy);
-        assert_eq!(supervisor.on_disconnect(), Some((ConnectionAction::Reconnect, Duration::from_millis(250))));
+        assert_eq!(
+            supervisor.on_disconnect(),
+            Some((ConnectionAction::Reconnect, Duration::from_millis(250)))
+        );
     }
 }
