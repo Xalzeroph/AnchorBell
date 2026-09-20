@@ -183,7 +183,9 @@ pub enum ParseError {
 
 fn valid_symbol(symbol: &str) -> bool {
     !symbol.is_empty()
-        && symbol.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+        && symbol
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
 }
 
 pub fn parse_market_message(
