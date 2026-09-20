@@ -61,7 +61,7 @@ pub struct ReadOnlyMarketAdapter {
 impl ReadOnlyMarketAdapter {
     pub fn new(venue: impl Into<String>) -> Result<Self, AdapterError> {
         let venue = venue.into();
-        if venue.trim().is_empty() {
+        if venue.trim().is_empty() || venue.trim() != venue {
             return Err(AdapterError::EmptyIdentity);
         }
         Ok(Self {
@@ -91,5 +91,6 @@ mod tests {
         let adapter = ReadOnlyMarketAdapter::new("binance").unwrap();
         assert_eq!(adapter.venue().0, "binance");
         assert!(ReadOnlyMarketAdapter::new("").is_err());
+        assert!(ReadOnlyMarketAdapter::new(" binance").is_err());
     }
 }
