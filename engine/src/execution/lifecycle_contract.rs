@@ -183,13 +183,22 @@ mod tests {
     #[test]
     fn lifecycle_rejects_unstamped_or_inconsistent_fill_evidence() {
         let mut invalid = event(OrderLifecycleState::Accepted, 0, 0);
-        assert_eq!(invalid.validate(), Err(LifecycleContractError::InvalidTimestamp));
+        assert_eq!(
+            invalid.validate(),
+            Err(LifecycleContractError::InvalidTimestamp)
+        );
         invalid.event_at_ms = 1;
         invalid.state = OrderLifecycleState::Filled;
         invalid.cumulative_quantity = 0;
-        assert_eq!(invalid.validate(), Err(LifecycleContractError::InvalidFillEvidence));
+        assert_eq!(
+            invalid.validate(),
+            Err(LifecycleContractError::InvalidFillEvidence)
+        );
         invalid.cumulative_quantity = 1;
         invalid.average_price_ticks = None;
-        assert_eq!(invalid.validate(), Err(LifecycleContractError::InvalidFillEvidence));
+        assert_eq!(
+            invalid.validate(),
+            Err(LifecycleContractError::InvalidFillEvidence)
+        );
     }
 }
