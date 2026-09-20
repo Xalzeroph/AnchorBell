@@ -38,6 +38,12 @@ impl OrderLimits {
             || self.min_quantity <= 0
             || self.max_quantity < self.min_quantity
             || self.min_notional_ticks < 0
+            || self.price_tick <= 0
+            || self.quantity_step <= 0
+            || self.min_price_ticks % self.price_tick != 0
+            || self.max_price_ticks % self.price_tick != 0
+            || self.min_quantity % self.quantity_step != 0
+            || self.max_quantity % self.quantity_step != 0
         {
             return Err(LimitError::InvalidLimits);
         }
@@ -50,16 +56,16 @@ impl OrderLimits {
         if price_ticks < self.min_price_ticks || price_ticks > self.max_price_ticks {
             return Err(LimitError::PriceOutOfRange);
         }
-        if self.price_tick <= 0 || price_ticks % self.price_tick != 0 {
+        if price_ticks % self.price_tick != 0 {
             return Err(LimitError::PriceNotOnTick);
         }
         if quantity < self.min_quantity || quantity > self.max_quantity {
             return Err(LimitError::QuantityOutOfRange);
         }
-        if self.quantity_step <= 0 || quantity % self.quantity_step != 0 {
+        if quantity % self.quantity_step != 0 {
             return Err(LimitError::QuantityNotOnStep);
         }
-        if price_ticks.saturating_mul(quantity) < self.min_notional_ticks {
+        if i128::from(price_ticks) * i128::from(quantity) < i128::from(self.min_notional_ticks) {
             return Err(LimitError::NotionalTooSmall);
         }
         match side {
@@ -137,5 +143,17 @@ mod tests {
             limits().validate(Side::Buy, 995, 10, 1_000, 1_000),
             Err(LimitError::InvalidBook)
         );
+    }
+
+    #[test]
+    fn rejects_filter_bounds_that_are_off_grid() {
+        for invalid in [
+            OrderLimits { min_price_ticks: 2, ..limits() },
+            OrderLimits { max_price_ticks: 999_999, ..limits() },
+            OrderLimits { min_quantity: 11, ..limits() },
+            OrderLimits { max_quantity: 999, ..limits() },
+        ] {
+            assert_eq!(invalid.validate(Side::Buy, 995, 10, 990, 1_000), Err(LimitError::InvalidLimits));
+        }
     }
 }
