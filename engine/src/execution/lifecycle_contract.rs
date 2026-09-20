@@ -71,10 +71,15 @@ pub enum LifecycleContractError {
 
 impl UnifiedOrderEvent {
     pub fn validate(&self) -> Result<(), LifecycleContractError> {
-        if self.event_id.trim().is_empty()
-            || self.run_id.trim().is_empty()
-            || self.client_order_id.trim().is_empty()
-            || self.symbol.trim().is_empty()
+        let invalid_identity = |value: &str| value.trim().is_empty() || value.trim() != value;
+        if invalid_identity(&self.event_id)
+            || invalid_identity(&self.run_id)
+            || invalid_identity(&self.client_order_id)
+            || invalid_identity(&self.symbol)
+            || !self
+                .symbol
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
         {
             return Err(LifecycleContractError::EmptyIdentity);
         }
@@ -178,6 +183,23 @@ mod tests {
             invalid.validate(),
             Err(LifecycleContractError::InvalidPrice)
         );
+    }
+
+    #[test]
+    fn lifecycle_rejects_noncanonical_identity() {
+        for mutate in [0, 1, 2, 3] {
+            let mut invalid = event(OrderLifecycleState::Accepted, 1, 0);
+            match mutate {
+                0 => invalid.event_id = " event-1".into(),
+                1 => invalid.run_id = "run ".into(),
+                2 => invalid.client_order_id = " client-1".into(),
+                _ => invalid.symbol = "btcusdt".into(),
+            }
+            assert_eq!(
+                invalid.validate(),
+                Err(LifecycleContractError::EmptyIdentity)
+            );
+        }
     }
 
     #[test]
