@@ -12,6 +12,7 @@ pub struct RecordedMarketMessage {
 pub enum RecorderError {
     Io,
     OutOfOrder { previous_ms: i64, current_ms: i64 },
+    InvalidRecord,
 }
 
 pub struct JsonlRecorder<W> {
@@ -28,6 +29,9 @@ impl<W: Write> JsonlRecorder<W> {
     }
 
     pub fn append(&mut self, record: RecordedMarketMessage) -> Result<(), RecorderError> {
+        if record.received_at_ms <= 0 || record.payload.trim().is_empty() {
+            return Err(RecorderError::InvalidRecord);
+        }
         if let Some(previous_ms) = self.last_received_at_ms {
             if record.received_at_ms < previous_ms {
                 return Err(RecorderError::OutOfOrder {
@@ -90,6 +94,19 @@ mod tests {
             }),
             Err(RecorderError::OutOfOrder { .. })
         ));
+    }
+
+    #[test]
+    fn rejects_empty_or_zero_timestamp_records() {
+        let mut recorder = JsonlRecorder::new(Vec::new());
+        assert_eq!(
+            recorder.append(RecordedMarketMessage { received_at_ms: 0, payload: "{}".into() }),
+            Err(RecorderError::InvalidRecord)
+        );
+        assert_eq!(
+            recorder.append(RecordedMarketMessage { received_at_ms: 1, payload: " ".into() }),
+            Err(RecorderError::InvalidRecord)
+        );
     }
 }
 
