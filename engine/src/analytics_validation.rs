@@ -18,7 +18,12 @@ pub struct ContractTransform {
 
 impl ContractTransform {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.price_scale > 18 || self.multiplier <= 0 || self.quote_currency.trim().is_empty() {
+        if self.price_scale > 18
+            || self.multiplier <= 0
+            || self.quote_currency.trim().is_empty()
+            || self.quote_currency.trim() != self.quote_currency
+            || self.quote_currency != self.quote_currency.to_ascii_uppercase()
+        {
             return Err("invalid contract transform");
         }
         Ok(())
@@ -349,6 +354,17 @@ mod tests {
         };
         assert_eq!(transform.transform_ticks(0), None);
         assert_eq!(transform.transform_ticks(-1), None);
+    }
+
+    #[test]
+    fn contract_transform_requires_canonical_quote_currency() {
+        let transform = ContractTransform {
+            price_scale: 2,
+            quote_currency: " usdt".into(),
+            multiplier: 1,
+            inverse: false,
+        };
+        assert!(transform.validate().is_err());
     }
 
     #[test]
