@@ -168,7 +168,9 @@ impl BinanceScaledExecutionFilters {
         } else if post_only == is_buy {
             requested_price_ticks.saturating_sub(remainder)
         } else {
-            requested_price_ticks.saturating_add(self.price_tick - remainder)
+            requested_price_ticks
+                .checked_add(self.price_tick - remainder)
+                .ok_or("exchange_price_overflow")?
         };
         if price < self.min_price_ticks {
             return Err("exchange_price_below_min");
@@ -205,10 +207,14 @@ impl BinanceScaledExecutionFilters {
         let quantity_factor = 10_i128
             .checked_pow(quantity_scale)
             .ok_or("exchange_quantity_scale")?;
+        let rounding = i128::from(price_ticks)
+            .checked_sub(1)
+            .ok_or("exchange_notional_overflow")?;
         let minimum_notional_quantity = (i128::from(self.min_notional_price_ticks)
             .checked_mul(quantity_factor)
             .ok_or("exchange_notional_overflow")?
-            .saturating_add(i128::from(price_ticks).saturating_sub(1)))
+            .checked_add(rounding)
+            .ok_or("exchange_notional_overflow")?)
             / i128::from(price_ticks);
         let required = i64::try_from(minimum_notional_quantity)
             .map_err(|_| "exchange_min_notional_overflow")?;
@@ -1753,6 +1759,22 @@ mod tests {
         assert_eq!(
             filters.normalize_price(827_850_001, false, false),
             Ok(827_800_000)
+        );
+    }
+
+    #[test]
+    fn price_normalization_rejects_rounding_overflow() {
+        let mut filters = metadata()
+            .execution_filters()
+            .unwrap()
+            .scaled(8, 8)
+            .unwrap();
+        filters.min_price_ticks = 10;
+        filters.max_price_ticks = i64::MAX;
+        filters.price_tick = 10;
+        assert_eq!(
+            filters.normalize_price(i64::MAX - 1, true, false),
+            Err("exchange_price_overflow")
         );
     }
 
