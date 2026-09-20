@@ -55,7 +55,11 @@ impl MarketCapabilityGate {
         snapshot: BinanceSymbolSnapshot,
         now_ms: u64,
     ) -> Result<(), CapabilityGateError> {
-        let symbol = snapshot.metadata.symbol.to_ascii_uppercase();
+        let raw_symbol = snapshot.metadata.symbol.as_str();
+        let symbol = raw_symbol.trim().to_ascii_uppercase();
+        if raw_symbol.trim() != raw_symbol || raw_symbol.is_empty() {
+            return Err(CapabilityGateError::UnexpectedSymbol(raw_symbol.to_owned()));
+        }
         if !self.required_symbols.contains(&symbol) {
             return Err(CapabilityGateError::UnexpectedSymbol(symbol));
         }
