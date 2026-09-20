@@ -169,6 +169,7 @@ impl StrategyProfile {
             return Err("strategy profile symbols must be non-empty and unique".into());
         }
         if self.entry_threshold_bps < 0
+            || self.duration_secs == 0
             || self.threshold_scale_ppm <= 0
             || self.threshold_scale_ppm > 1_000_000
             || self.max_position <= 0
@@ -185,6 +186,18 @@ impl StrategyProfile {
             || self.price_scale > 18
             || self.max_subscriptions_per_shard == 0
             || self.market_event_queue_capacity == 0
+            || self.max_anchor_age_ms == 0
+            || self.connect_timeout_ms == 0
+            || self.read_timeout_ms == 0
+            || self.metrics_refresh_ms < 250
+            || self.index_anchor_refresh_ms == 0
+            || self.fx_refresh_ms == 0
+            || self.fx_max_age_ms == 0
+            || self.queue_ahead < 0
+            || self.trade_through < 0
+            || self.quote_reprice_min_interval_ms == 0
+            || self.dynamic_capital_refresh_ms == 0
+            || self.depth_snapshot_limit == 0
             || self.experiments.is_empty()
             || self.checkpoint_interval_ms == 0
             || self.max_stale_ms == 0
@@ -356,5 +369,20 @@ mod tests {
             profile.capital_usdt = invalid.into();
             assert!(profile.validate().is_err(), "accepted capital {invalid}");
         }
+    }
+
+    #[test]
+    fn profile_validation_rejects_invalid_runtime_limits() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../config/anchorbell-simulation.json");
+        let profile = StrategyProfile::load(path).unwrap();
+
+        let mut zero_duration = profile.clone();
+        zero_duration.duration_secs = 0;
+        assert!(zero_duration.validate().is_err());
+
+        let mut negative_queue = profile;
+        negative_queue.queue_ahead = -1;
+        assert!(negative_queue.validate().is_err());
     }
 }
