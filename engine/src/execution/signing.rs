@@ -24,7 +24,7 @@ pub fn canonical_query(params: &BTreeMap<String, String>) -> String {
 }
 
 pub fn sign_query(params: &BTreeMap<String, String>, secret: &str) -> Result<String, SigningError> {
-    if secret.is_empty() {
+    if secret.trim().is_empty() {
         return Err(SigningError::EmptySecret);
     }
 
@@ -98,6 +98,7 @@ mod tests {
     fn rejects_empty_secret() {
         let params = BTreeMap::new();
         assert_eq!(sign_query(&params, ""), Err(SigningError::EmptySecret));
+        assert_eq!(sign_query(&params, " \t"), Err(SigningError::EmptySecret));
     }
 
     #[test]
