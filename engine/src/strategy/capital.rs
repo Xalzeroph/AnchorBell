@@ -39,6 +39,9 @@ pub fn dynamic_weights(
     if !inputs.values().any(|input| input.eligible) {
         return Err("dynamic capital has no eligible symbols");
     }
+    if inputs.values().any(|input| input.risk_bps <= 0) {
+        return Err("dynamic capital risk must be positive");
+    }
 
     let mut weights = inputs
         .keys()
@@ -51,7 +54,7 @@ pub fn dynamic_weights(
         .collect::<Vec<_>>();
     let score = |symbol: &String| -> i128 {
         let input = inputs.get(symbol).expect("active symbol exists");
-        1_000_000_i128 / i128::from(input.risk_bps.max(1))
+        1_000_000_i128 / i128::from(input.risk_bps)
     };
     let mut remaining = TOTAL_WEIGHT_BPS - weights.values().copied().sum::<i64>();
 
@@ -105,7 +108,7 @@ pub fn dynamic_weights(
                 symbol.clone(),
                 CapitalWeight {
                     weight_bps: weights[symbol],
-                    risk_bps: input.risk_bps.max(1),
+                    risk_bps: input.risk_bps,
                 },
             )
         })
@@ -173,5 +176,33 @@ mod tests {
         let result = dynamic_weights(&inputs, 500, 9_500).unwrap();
         assert_eq!(result["B"].weight_bps, 500);
         assert_eq!(result.values().map(|v| v.weight_bps).sum::<i64>(), 10_000);
+    }
+
+    #[test]
+    fn non_positive_risk_is_rejected_instead_of_receiving_preferred_weight() {
+        for risk_bps in [0, -1] {
+            let inputs = [
+                (
+                    "A".to_owned(),
+                    CapitalRiskInput {
+                        risk_bps,
+                        eligible: true,
+                    },
+                ),
+                (
+                    "B".to_owned(),
+                    CapitalRiskInput {
+                        risk_bps: 10,
+                        eligible: true,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect();
+            assert_eq!(
+                dynamic_weights(&inputs, 500, 9_500),
+                Err("dynamic capital risk must be positive")
+            );
+        }
     }
 }
