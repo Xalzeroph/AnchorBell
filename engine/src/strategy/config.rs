@@ -36,6 +36,8 @@ impl FeeScheduleConfig {
             || self.taker_fee_ppm < 0
             || self.source.trim().is_empty()
             || self.account_tier.trim().is_empty()
+            || self.source.trim() != self.source
+            || self.account_tier.trim() != self.account_tier
             || self.effective_from_ms == 0
             || self
                 .effective_until_ms
