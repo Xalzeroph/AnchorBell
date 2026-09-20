@@ -36,10 +36,10 @@ pub struct EventEnvelope<T> {
 
 impl<T> EventEnvelope<T> {
     pub fn validate(&self) -> Result<(), EnvelopeError> {
-        if self.event_id.as_str().is_empty() || self.run_id.as_str().is_empty() {
+        if self.event_id.as_str().trim().is_empty() || self.run_id.as_str().trim().is_empty() {
             return Err(EnvelopeError::MissingIdentity);
         }
-        if self.causality_id.as_str().is_empty() {
+        if self.causality_id.as_str().trim().is_empty() {
             return Err(EnvelopeError::MissingCausality);
         }
         if self.received_at_ms < self.observed_at_ms {
@@ -128,5 +128,16 @@ mod tests {
         );
         ledger.commit(&event(3)).unwrap();
         assert_eq!(ledger.last_sequence(), 3);
+    }
+
+    #[test]
+    fn envelope_rejects_whitespace_only_identities() {
+        let mut candidate = event(1);
+        candidate.event_id = "   ".into();
+        assert_eq!(candidate.validate(), Err(EnvelopeError::MissingIdentity));
+
+        candidate = event(1);
+        candidate.causality_id = "\t".into();
+        assert_eq!(candidate.validate(), Err(EnvelopeError::MissingCausality));
     }
 }
