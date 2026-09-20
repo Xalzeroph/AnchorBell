@@ -148,12 +148,27 @@ mod tests {
     #[test]
     fn rejects_filter_bounds_that_are_off_grid() {
         for invalid in [
-            OrderLimits { min_price_ticks: 2, ..limits() },
-            OrderLimits { max_price_ticks: 999_999, ..limits() },
-            OrderLimits { min_quantity: 11, ..limits() },
-            OrderLimits { max_quantity: 999, ..limits() },
+            OrderLimits {
+                min_price_ticks: 2,
+                ..limits()
+            },
+            OrderLimits {
+                max_price_ticks: 999_999,
+                ..limits()
+            },
+            OrderLimits {
+                min_quantity: 11,
+                ..limits()
+            },
+            OrderLimits {
+                max_quantity: 999,
+                ..limits()
+            },
         ] {
-            assert_eq!(invalid.validate(Side::Buy, 995, 10, 990, 1_000), Err(LimitError::InvalidLimits));
+            assert_eq!(
+                invalid.validate(Side::Buy, 995, 10, 990, 1_000),
+                Err(LimitError::InvalidLimits)
+            );
         }
     }
 }
