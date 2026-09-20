@@ -51,7 +51,10 @@ pub fn signed_params(
     if recv_window_ms == 0 {
         return Err(SigningError::InvalidReceiveWindow);
     }
-    if ["apiKey", "timestamp", "recvWindow", "signature"]
+    if params
+        .get("apiKey")
+        .is_some_and(|existing| existing != api_key)
+        || ["timestamp", "recvWindow", "signature"]
         .iter()
         .any(|key| params.contains_key(*key))
     {
