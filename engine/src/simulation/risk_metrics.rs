@@ -34,7 +34,25 @@ pub struct RiskMetrics {
 }
 
 pub(crate) fn calculate_risk_metrics(points: &[(u64, i64)], capital_ticks: i64) -> RiskMetrics {
-    let capital = capital_ticks.max(1) as f64;
+    if capital_ticks <= 0 {
+        return RiskMetrics {
+            status: "invalid_capital".to_owned(),
+            sample_count: 0,
+            observed_seconds: 0.0,
+            total_return_pct: 0.0,
+            max_drawdown_pct: 0.0,
+            win_rate_pct: 0.0,
+            average_return_bps: 0.0,
+            effective_sample_count: 0.0,
+            expected_shortfall_5pct_bps: None,
+            max_interval_loss_bps: None,
+            profit_factor: None,
+            sharpe_ratio: None,
+            sortino_ratio: None,
+            calmar_ratio: None,
+        };
+    }
+    let capital = capital_ticks as f64;
     let window_start_pnl = points.first().map(|(_, pnl)| *pnl).unwrap_or(0);
     let total_return_pct = points
         .last()
@@ -233,5 +251,15 @@ mod tests {
             .is_some_and(|value| value < 0.0));
         assert!(metrics.effective_sample_count <= metrics.sample_count as f64);
         assert!(metrics.calmar_ratio.is_some());
+    }
+
+    #[test]
+    fn non_positive_capital_cannot_produce_risk_evidence() {
+        for capital in [0, -1] {
+            let metrics = calculate_risk_metrics(&[(0, 0), (30_000, 100)], capital);
+            assert_eq!(metrics.status, "invalid_capital");
+            assert_eq!(metrics.sample_count, 0);
+            assert!(metrics.sharpe_ratio.is_none());
+        }
     }
 }
