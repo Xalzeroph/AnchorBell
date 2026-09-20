@@ -164,6 +164,7 @@ pub fn decide(input: M8Input) -> M8Decision {
     if input.funding_rate_status == FundingRateStatus::Unknown
         || input.funding_rate_status == FundingRateStatus::Missing
         || input.next_funding_ms.is_none()
+        || input.funding_rate_e8.is_none()
     {
         return zero;
     }
@@ -339,6 +340,12 @@ mod tests {
         let mut x = input(None);
         x.funding_rate_status = FundingRateStatus::Missing;
         assert_eq!(decide(x).action, FundingAction::NoAction);
+    }
+    #[test]
+    fn observed_status_requires_a_rate_value() {
+        let x = input(None);
+        assert_eq!(decide(x).reason, "invalid_or_unknown_state");
+        assert!(!decide(x).allow_entry);
     }
     #[test]
     fn zero_funding_does_not_create_a_deadline_exit_when_edge_remains() {
