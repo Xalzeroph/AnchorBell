@@ -65,16 +65,21 @@ impl SessionCheckpoint {
         if self.schema_version != SESSION_CHECKPOINT_SCHEMA_VERSION {
             return Err(CheckpointError::UnsupportedSchema(self.schema_version));
         }
-        if self.session_id.trim().is_empty() {
+        if self.session_id.trim().is_empty() || self.session_id.trim() != self.session_id {
             return Err(CheckpointError::EmptySessionId);
         }
         if self.environment.trim().is_empty()
             || self.symbol.trim().is_empty()
+            || self.environment.trim() != self.environment
+            || self.symbol.trim() != self.symbol
             || self
                 .portfolio_positions
                 .keys()
-                .any(|key| key.trim().is_empty())
-            || self.working_order_ids.iter().any(|id| id.trim().is_empty())
+                .any(|key| key.trim().is_empty() || key.trim() != key)
+            || self
+                .working_order_ids
+                .iter()
+                .any(|id| id.trim().is_empty() || id.trim() != id)
             || self
                 .working_order_ids
                 .iter()
