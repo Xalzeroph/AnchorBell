@@ -131,7 +131,9 @@ impl SubscriptionPlan {
                     subscription.symbol.clone(),
                 ));
             }
-            total_streams += stream_count;
+            total_streams = total_streams
+                .checked_add(stream_count)
+                .ok_or(SubscriptionPlanError::InvalidShardCapacity)?;
         }
 
         let shards = subscriptions
