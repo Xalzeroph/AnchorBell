@@ -189,7 +189,7 @@ mod tests {
         supervisor.on_connected();
         assert_eq!(
             supervisor.on_disconnect(),
-            Some((ConnectionAction::Reconnect, Duration::from_millis(250)))
+            Some((ConnectionAction::Reconnect, Duration::from_millis(500)))
         );
     }
 
