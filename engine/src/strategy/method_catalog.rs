@@ -278,7 +278,10 @@ mod tests {
 
     #[test]
     fn duplicate_ablations_are_rejected() {
-        assert_eq!(resolve("m8", &["funding".into(), " FUNDING ".into()]), Err("duplicate or empty strategy method ablation"));
+        assert_eq!(
+            resolve("m8", &["funding".into(), " FUNDING ".into()]),
+            Err("duplicate or empty strategy method ablation")
+        );
     }
 
     #[test]
