@@ -130,6 +130,13 @@ pub fn evaluate_robust_candidate(
     if folds.iter().any(|fold| !fold.valid()) {
         return base("invalid_fold_metrics");
     }
+    let mut fold_ids = BTreeSet::new();
+    if folds
+        .iter()
+        .any(|fold| !fold_ids.insert(fold.fold_id.trim()))
+    {
+        return base("duplicate_fold_id");
+    }
 
     let oos = folds.iter().filter(|fold| !fold.stress).collect::<Vec<_>>();
     let stress = folds.iter().filter(|fold| fold.stress).collect::<Vec<_>>();
@@ -401,6 +408,36 @@ mod tests {
         );
         assert!(!result.eligible);
         assert_eq!(result.reason, "oos_return_floor_not_met");
+    }
+
+    #[test]
+    fn direct_evaluation_rejects_duplicate_fold_evidence() {
+        let folds = vec![
+            fold("o1", false, 10.0, 1.0, 1.0),
+            fold("o1", false, 10.0, 1.0, 1.0),
+            fold("s1", true, 0.0, 1.0, 1.0),
+        ];
+        let result = evaluate_robust_candidate(
+            &folds,
+            RobustSelectionConstraints {
+                min_oos_folds: 1,
+                min_stress_folds: 1,
+                min_trades_per_oos_fold: 1,
+                max_oos_drawdown_pct: 5.0,
+                max_stress_drawdown_pct: 10.0,
+                max_stress_loss_bps: 50.0,
+                min_stress_survival_ppm: 0,
+                min_oos_return_bps: 0.0,
+                min_oos_positive_return_ppm: 0,
+                min_lower_quartile_net_return_bps: 0.0,
+                min_median_sharpe_ratio: 0.0,
+                min_median_sortino_ratio: 0.0,
+                max_return_mad_bps: 25.0,
+                max_median_fee_drag_bps: 25.0,
+            },
+        );
+        assert!(!result.eligible);
+        assert_eq!(result.reason, "duplicate_fold_id");
     }
 
     #[test]
