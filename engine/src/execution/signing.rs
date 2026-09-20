@@ -111,11 +111,23 @@ mod tests {
 
     #[test]
     fn rejects_invalid_or_prepopulated_authentication_fields() {
-        assert_eq!(signed_params(BTreeMap::new(), " ", "secret", 1, 1), Err(SigningError::EmptyApiKey));
-        assert_eq!(signed_params(BTreeMap::new(), "key", "secret", 0, 1), Err(SigningError::InvalidTimestamp));
-        assert_eq!(signed_params(BTreeMap::new(), "key", "secret", 1, 0), Err(SigningError::InvalidReceiveWindow));
+        assert_eq!(
+            signed_params(BTreeMap::new(), " ", "secret", 1, 1),
+            Err(SigningError::EmptyApiKey)
+        );
+        assert_eq!(
+            signed_params(BTreeMap::new(), "key", "secret", 0, 1),
+            Err(SigningError::InvalidTimestamp)
+        );
+        assert_eq!(
+            signed_params(BTreeMap::new(), "key", "secret", 1, 0),
+            Err(SigningError::InvalidReceiveWindow)
+        );
         let mut params = BTreeMap::new();
         params.insert("signature".into(), "caller-value".into());
-        assert_eq!(signed_params(params, "key", "secret", 1, 1), Err(SigningError::ReservedParameter));
+        assert_eq!(
+            signed_params(params, "key", "secret", 1, 1),
+            Err(SigningError::ReservedParameter)
+        );
     }
 }
