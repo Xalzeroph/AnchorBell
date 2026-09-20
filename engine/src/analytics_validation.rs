@@ -26,6 +26,9 @@ impl ContractTransform {
 
     pub fn transform_ticks(&self, value: i64) -> Option<i64> {
         self.validate().ok()?;
+        if value <= 0 {
+            return None;
+        }
         let scaled = i128::from(value).checked_mul(i128::from(self.multiplier))?;
         let value = if self.inverse {
             if scaled == 0 {
@@ -317,6 +320,18 @@ mod tests {
             inverse: false,
         };
         assert_eq!(transform.transform_ticks(i64::MAX), None);
+    }
+
+    #[test]
+    fn contract_transform_rejects_non_positive_prices() {
+        let transform = ContractTransform {
+            price_scale: 2,
+            quote_currency: "USDT".to_owned(),
+            multiplier: 2,
+            inverse: false,
+        };
+        assert_eq!(transform.transform_ticks(0), None);
+        assert_eq!(transform.transform_ticks(-1), None);
     }
 
     #[test]
