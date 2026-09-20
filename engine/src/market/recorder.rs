@@ -100,11 +100,17 @@ mod tests {
     fn rejects_empty_or_zero_timestamp_records() {
         let mut recorder = JsonlRecorder::new(Vec::new());
         assert_eq!(
-            recorder.append(RecordedMarketMessage { received_at_ms: 0, payload: "{}".into() }),
+            recorder.append(RecordedMarketMessage {
+                received_at_ms: 0,
+                payload: "{}".into(),
+            }),
             Err(RecorderError::InvalidRecord)
         );
         assert_eq!(
-            recorder.append(RecordedMarketMessage { received_at_ms: 1, payload: " ".into() }),
+            recorder.append(RecordedMarketMessage {
+                received_at_ms: 1,
+                payload: " ".into(),
+            }),
             Err(RecorderError::InvalidRecord)
         );
     }
