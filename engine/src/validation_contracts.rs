@@ -23,6 +23,11 @@ impl PreregistrationManifest {
             || self.manifest_id.trim().is_empty()
             || self.strategy_version.trim().is_empty()
             || self.data_digest.trim().is_empty()
+            || self.manifest_id.trim() != self.manifest_id
+            || self.strategy_version.trim() != self.strategy_version
+            || self.data_digest.trim() != self.data_digest
+            || !self.data_digest.starts_with("sha256:")
+            || self.data_digest == "sha256:uncomputed"
             || self.horizons_ms.is_empty()
             || self.horizons_ms.first() == Some(&0)
             || self.min_effect_bps < 0
