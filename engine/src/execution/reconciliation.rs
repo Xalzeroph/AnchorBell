@@ -65,22 +65,16 @@ pub enum ReconciliationAction {
 pub fn reconcile(input: ReconciliationInput) -> Vec<ReconciliationAction> {
     if has_duplicate_local_ids(&input.local_orders)
         || has_duplicate_remote_ids(&input.remote_orders)
-        || input
-            .local_orders
-            .iter()
-            .any(|order| {
-                order.executed_quantity < 0
-                    || order.client_order_id.trim().is_empty()
-                    || order.symbol.trim().is_empty()
-            })
-        || input
-            .remote_orders
-            .iter()
-            .any(|order| {
-                order.executed_quantity < 0
-                    || order.client_order_id.trim().is_empty()
-                    || order.symbol.trim().is_empty()
-            })
+        || input.local_orders.iter().any(|order| {
+            order.executed_quantity < 0
+                || order.client_order_id.trim().is_empty()
+                || order.symbol.trim().is_empty()
+        })
+        || input.remote_orders.iter().any(|order| {
+            order.executed_quantity < 0
+                || order.client_order_id.trim().is_empty()
+                || order.symbol.trim().is_empty()
+        })
     {
         return vec![ReconciliationAction::Halt {
             reason: "order reconciliation snapshot is structurally invalid",
