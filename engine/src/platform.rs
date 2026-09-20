@@ -264,6 +264,7 @@ pub enum RegistryError {
         previous_ms: u64,
         observed_ms: u64,
     },
+    InvalidHealthSnapshot(String),
     ImmutableReplacement(String),
 }
 
@@ -309,6 +310,9 @@ impl std::fmt::Display for RegistryError {
                 f,
                 "health timestamp regressed for {system}: {observed_ms} < {previous_ms}"
             ),
+            Self::InvalidHealthSnapshot(id) => {
+                write!(f, "health snapshot is invalid for {id}")
+            }
             Self::ImmutableReplacement(id) => {
                 write!(f, "immutable core system cannot be replaced: {id}")
             }
@@ -815,6 +819,15 @@ impl SystemRegistry {
                 system: snapshot.system_id,
                 dependency: "registered descriptor".to_owned(),
             });
+        }
+        if snapshot.observed_at_ms == 0
+            || snapshot.error_rate_ppm > 1_000_000
+            || snapshot
+                .diagnostics
+                .iter()
+                .any(|reason| reason.trim().is_empty() || reason.trim() != reason)
+        {
+            return Err(RegistryError::InvalidHealthSnapshot(snapshot.system_id));
         }
         if let Some(previous) = self.health.get(snapshot.system_id.as_str()) {
             if snapshot.observed_at_ms < previous.observed_at_ms {
@@ -1532,6 +1545,27 @@ mod tests {
         assert!(matches!(
             registry.report_health(HealthSnapshot::ready("control.kernel", 1_999)),
             Err(RegistryError::HealthTimestampRegression { .. })
+        ));
+    }
+
+    #[test]
+    fn malformed_health_snapshots_are_rejected() {
+        let mut registry = SystemRegistry::default();
+        assert!(matches!(
+            registry.report_health(HealthSnapshot::ready("control.kernel", 0)),
+            Err(RegistryError::InvalidHealthSnapshot(_))
+        ));
+        let mut invalid = HealthSnapshot::ready("control.kernel", 1);
+        invalid.error_rate_ppm = 1_000_001;
+        assert!(matches!(
+            registry.report_health(invalid),
+            Err(RegistryError::InvalidHealthSnapshot(_))
+        ));
+        let mut invalid = HealthSnapshot::ready("control.kernel", 1);
+        invalid.diagnostics.push(" ".to_owned());
+        assert!(matches!(
+            registry.report_health(invalid),
+            Err(RegistryError::InvalidHealthSnapshot(_))
         ));
     }
 
