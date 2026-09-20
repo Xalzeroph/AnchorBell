@@ -41,6 +41,7 @@ impl AdjustedReference {
             || inputs.quote_per_unit_ppm <= 0
             || inputs.corporate_action_factor_ppm <= 0
             || inputs.valid_until_ms <= inputs.observed_at_ms
+            || inputs.observed_at_ms == 0
             || inputs.carry_ppm <= -1_000_000
         {
             return None;
@@ -505,6 +506,15 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn zero_observation_time_is_not_authoritative() {
+        assert!(AdjustedReference::from_inputs(ReferenceInputs {
+            close_price: PriceTicks(100), quote_per_unit_ppm: 1_000_000,
+            corporate_action_factor_ppm: 1_000_000, carry_ppm: 0,
+            observed_at_ms: 0, valid_until_ms: 100,
+        }).is_none());
     }
 
     #[test]
