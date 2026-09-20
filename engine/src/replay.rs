@@ -111,11 +111,81 @@ pub trait ReplaySink {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplayError {
     InvalidTimestamp { current_ms: i64 },
+    InvalidPayload,
     OutOfOrder { previous_ms: i64, current_ms: i64 },
     InvalidMarketMessage(crate::market::binance::ParseError),
 }
 
 impl HistoricalMarketEvent {
+    fn validate(&self) -> Result<(), ReplayError> {
+        let valid_symbol = |symbol: &str| !symbol.trim().is_empty() && symbol.trim() == symbol;
+        let valid = match self {
+            Self::BookTicker {
+                symbol,
+                bid_price_ticks,
+                bid_quantity,
+                ask_price_ticks,
+                ask_quantity,
+                ..
+            } => {
+                valid_symbol(symbol)
+                    && *bid_price_ticks > 0
+                    && *ask_price_ticks > *bid_price_ticks
+                    && *bid_quantity >= 0
+                    && *ask_quantity >= 0
+            }
+            Self::MarkPrice {
+                symbol,
+                mark_price_ticks,
+                index_price_ticks,
+                ..
+            } => valid_symbol(symbol) && *mark_price_ticks > 0 && *index_price_ticks > 0,
+            Self::AggTrade {
+                event_time_ms,
+                trade_time_ms,
+                symbol,
+                price_ticks,
+                quantity,
+                ..
+            } => {
+                valid_symbol(symbol)
+                    && *trade_time_ms >= 0
+                    && *trade_time_ms <= *event_time_ms
+                    && *price_ticks > 0
+                    && *quantity > 0
+            }
+            Self::DepthUpdate {
+                event_time_ms,
+                transaction_time_ms,
+                symbol,
+                first_update_id,
+                final_update_id,
+                bids,
+                asks,
+                ..
+            } => {
+                valid_symbol(symbol)
+                    && *transaction_time_ms >= 0
+                    && *transaction_time_ms <= *event_time_ms
+                    && *first_update_id <= *final_update_id
+                    && bids
+                        .iter()
+                        .chain(asks)
+                        .all(|(price, quantity)| *price > 0 && *quantity >= 0)
+            }
+            Self::Anchor {
+                symbol,
+                close_price_ticks,
+                ..
+            } => valid_symbol(symbol) && *close_price_ticks > 0,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(ReplayError::InvalidPayload)
+        }
+    }
+
     pub fn from_binance_json(
         payload: &[u8],
         price_scale: u32,
@@ -154,6 +224,7 @@ impl ReplayBuilder {
     }
 
     pub fn push(&mut self, event: HistoricalMarketEvent) -> Result<(), ReplayError> {
+        event.validate()?;
         let current_ms = event.timestamp_ms();
         if current_ms < 0 {
             return Err(ReplayError::InvalidTimestamp { current_ms });
@@ -199,6 +270,7 @@ impl EventReplay {
     pub fn new(events: Vec<HistoricalMarketEvent>) -> Result<Self, ReplayError> {
         let mut previous_ms = None;
         for event in &events {
+            event.validate()?;
             let current_ms = event.timestamp_ms();
             if current_ms < 0 {
                 return Err(ReplayError::InvalidTimestamp { current_ms });
@@ -324,5 +396,21 @@ mod tests {
         replay.run(&mut counter);
         assert_eq!(counter.0, 2);
         assert_eq!(replay.remaining(), 0);
+    }
+
+    #[test]
+    fn rejects_invalid_replay_payloads() {
+        let invalid = HistoricalMarketEvent::BookTicker {
+            event_time_ms: 1,
+            symbol: "BTCUSDT".into(),
+            bid_price_ticks: 101,
+            bid_quantity: 1,
+            ask_price_ticks: 100,
+            ask_quantity: 1,
+        };
+        assert_eq!(
+            EventReplay::new(vec![invalid]).err(),
+            Some(ReplayError::InvalidPayload)
+        );
     }
 }
