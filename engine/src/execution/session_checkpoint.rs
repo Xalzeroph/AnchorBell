@@ -96,19 +96,24 @@ impl SessionCheckpoint {
             .portfolio_positions
             .values()
             .copied()
-            .fold(0_i64, i64::saturating_add);
+            .try_fold(0_i64, i64::checked_add)
+            .ok_or(CheckpointError::GrossPositionMismatch)?;
         if computed_net != self.position_ticks {
             return Err(CheckpointError::GrossPositionMismatch);
         }
         let computed_gross = self
             .portfolio_positions
             .values()
-            .map(|position| position.checked_abs().unwrap_or(i64::MAX))
-            .fold(0_i64, i64::saturating_add);
+            .try_fold(0_i64, |total, position| {
+                total.checked_add(position.checked_abs()?)
+            })
+            .ok_or(CheckpointError::GrossPositionMismatch)?;
         let expected_gross = if self.symbol == "PORTFOLIO" {
             computed_gross
         } else {
-            self.position_ticks.checked_abs().unwrap_or(i64::MAX)
+            self.position_ticks
+                .checked_abs()
+                .ok_or(CheckpointError::GrossPositionMismatch)?
         };
         if self.gross_position_ticks != expected_gross {
             return Err(CheckpointError::GrossPositionMismatch);
@@ -241,6 +246,34 @@ mod tests {
         assert!(matches!(
             checkpoint.validate(),
             Err(CheckpointError::InvalidIdentity)
+        ));
+    }
+
+    #[test]
+    fn checkpoint_rejects_unrepresentable_position_aggregates() {
+        let mut checkpoint = SessionCheckpoint::new("session-1", "simulation", "PORTFOLIO");
+        checkpoint
+            .portfolio_positions
+            .insert("M1::BTCUSDT".into(), i64::MAX);
+        checkpoint
+            .portfolio_positions
+            .insert("M2::BTCUSDT".into(), 1);
+        checkpoint.position_ticks = i64::MAX;
+        checkpoint.gross_position_ticks = i64::MAX;
+        assert!(matches!(
+            checkpoint.validate(),
+            Err(CheckpointError::GrossPositionMismatch)
+        ));
+
+        let mut checkpoint = SessionCheckpoint::new("session-2", "simulation", "BTCUSDT");
+        checkpoint.position_ticks = i64::MIN;
+        checkpoint.gross_position_ticks = i64::MAX;
+        checkpoint
+            .portfolio_positions
+            .insert("BTCUSDT".into(), i64::MIN);
+        assert!(matches!(
+            checkpoint.validate(),
+            Err(CheckpointError::GrossPositionMismatch)
         ));
     }
 }
