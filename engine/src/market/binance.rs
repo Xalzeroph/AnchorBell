@@ -244,10 +244,9 @@ fn parse_book_ticker(
     let ask_quantity = parse_decimal(wire.ask_quantity, quantity_scale)?;
     if wire.event_time_ms == 0
         || wire.transaction_time_ms == 0
-        || wire.transaction_time_ms > wire.event_time_ms
         || wire.update_id == 0
         || bid_price <= 0
-        || ask_price <= bid_price
+        || ask_price < bid_price
         || bid_quantity <= 0
         || ask_quantity <= 0
     {
@@ -525,10 +524,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_causal_or_non_positive_market_events() {
-        let future_transaction = br#"{"e":"bookTicker","u":7,"E":1000,"T":1001,"s":"ABCUSDT","b":"12.34","B":"2","a":"12.35","A":"3"}"#;
+    fn rejects_invalid_or_non_positive_market_events() {
+        let missing_transaction_time = br#"{"e":"bookTicker","u":7,"E":1000,"T":0,"s":"ABCUSDT","b":"12.34","B":"2","a":"12.35","A":"3"}"#;
         assert_eq!(
-            parse_market_message(future_transaction, 2, 0),
+            parse_market_message(missing_transaction_time, 2, 0),
             Err(ParseError::InvalidEvent)
         );
         let crossed = br#"{"e":"bookTicker","u":7,"E":1000,"T":999,"s":"ABCUSDT","b":"12.35","B":"2","a":"12.34","A":"3"}"#;
