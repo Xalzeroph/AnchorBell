@@ -219,7 +219,11 @@ impl HealthSnapshot {
     }
 
     pub fn is_tradable(&self) -> bool {
-        matches!(self.state, SystemState::Ready) && !self.stale && self.invariant_failures == 0
+        matches!(self.state, SystemState::Ready)
+            && !self.stale
+            && self.observed_at_ms > 0
+            && self.invariant_failures == 0
+            && self.error_rate_ppm <= 1_000_000
     }
 
     pub fn is_fresh_at(&self, now_ms: u64, interval_ms: u64) -> bool {
