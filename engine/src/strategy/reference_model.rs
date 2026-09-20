@@ -509,19 +509,21 @@ mod tests {
 
     #[test]
     fn timestamped_anchor_requires_a_confidence_horizon() {
-        assert!(FairValueEstimate::from_market_precise_with_anchor_lifetime_and_age(
-            PriceTicks(100_000),
-            PriceTicks(100_010),
-            PriceTicks(100_020),
-            PriceTicks(100_015),
-            5 * PICO_BPS_SCALE as i64,
-            2 * PICO_BPS_SCALE as i64,
-            100,
-            0,
-            100,
-            0,
-        )
-        .is_none());
+        assert!(
+            FairValueEstimate::from_market_precise_with_anchor_lifetime_and_age(
+                PriceTicks(100_000),
+                PriceTicks(100_010),
+                PriceTicks(100_020),
+                PriceTicks(100_015),
+                5 * PICO_BPS_SCALE as i64,
+                2 * PICO_BPS_SCALE as i64,
+                100,
+                0,
+                100,
+                0,
+            )
+            .is_none()
+        );
     }
 
     #[test]
