@@ -350,7 +350,7 @@ mod tests {
             quote_per_unit_ppm: 7_500,
             corporate_action_factor_ppm: 1_000_000,
             carry_ppm: 0,
-            observed_at_ms: 0,
+            observed_at_ms: 1,
             valid_until_ms: 100,
         })
         .unwrap();
