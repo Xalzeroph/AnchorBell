@@ -153,12 +153,23 @@ impl ExperimentPlan {
         }
         if self.experiments.is_empty()
             || self.experiments.iter().any(|e| {
-                e.label.trim().is_empty() || e.strategy.trim().is_empty() || {
-                    let mut values = BTreeSet::new();
-                    e.ablations.iter().any(|ablation| {
-                        ablation.trim().is_empty() || !values.insert(ablation.trim().to_owned())
-                    })
-                }
+                e.label.trim().is_empty()
+                    || e.label.trim() != e.label
+                    || e.strategy.trim().is_empty()
+                    || e.strategy.trim() != e.strategy
+                    || e.execution_overlay.trim() != e.execution_overlay
+                    || e.evidence_policy.trim() != e.evidence_policy
+                    || e.parent_experiment_id
+                        .as_ref()
+                        .is_some_and(|parent| parent.trim().is_empty() || parent.trim() != parent)
+                    || {
+                        let mut values = BTreeSet::new();
+                        e.ablations.iter().any(|ablation| {
+                            ablation.trim().is_empty()
+                                || ablation.trim() != ablation
+                                || !values.insert(ablation.as_str())
+                        })
+                    }
             })
         {
             return Err("experiment plan contains an invalid experiment");
@@ -291,6 +302,22 @@ mod tests {
         assert_eq!(
             plan.runtime_specs().unwrap().last().unwrap().1,
             SimulationPolicyVariant::M9DeadlineCausalDroMpc
+        );
+    }
+
+    #[test]
+    fn identity_whitespace_cannot_create_distinct_experiments() {
+        let mut plan = ExperimentPlan::m1_to_m8();
+        plan.experiments[1].label = format!(" {} ", plan.experiments[0].label);
+        assert_eq!(
+            plan.validate(),
+            Err("experiment plan contains an invalid experiment")
+        );
+        let mut plan = ExperimentPlan::m1_to_m8();
+        plan.experiments[1].ablations = vec!["funding".into(), " funding ".into()];
+        assert_eq!(
+            plan.validate(),
+            Err("experiment plan contains an invalid experiment")
         );
     }
 }
