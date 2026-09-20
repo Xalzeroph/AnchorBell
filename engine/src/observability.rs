@@ -121,8 +121,14 @@ mod tests {
     #[test]
     fn audit_sequence_is_monotonic() {
         let mut sequence = AuditSequence::default();
-        assert_eq!(sequence.record(10, AuditKind::Decision).unwrap().sequence, 0);
-        assert_eq!(sequence.record(11, AuditKind::Lifecycle).unwrap().sequence, 1);
+        assert_eq!(
+            sequence.record(10, AuditKind::Decision).unwrap().sequence,
+            0
+        );
+        assert_eq!(
+            sequence.record(11, AuditKind::Lifecycle).unwrap().sequence,
+            1
+        );
     }
 
     #[test]
