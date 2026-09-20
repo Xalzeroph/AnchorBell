@@ -96,14 +96,14 @@ pub struct AuditSequence {
 }
 
 impl AuditSequence {
-    pub fn next_value(&mut self) -> u64 {
+    pub fn next_value(&mut self) -> Option<u64> {
         let value = self.next;
-        self.next = self.next.saturating_add(1);
-        value
+        self.next = self.next.checked_add(1)?;
+        Some(value)
     }
 
-    pub fn record(&mut self, timestamp_ms: u64, kind: AuditKind) -> AuditRecord {
-        AuditRecord::new(self.next_value(), timestamp_ms, kind)
+    pub fn record(&mut self, timestamp_ms: u64, kind: AuditKind) -> Option<AuditRecord> {
+        Some(AuditRecord::new(self.next_value()?, timestamp_ms, kind))
     }
 }
 
@@ -121,8 +121,21 @@ mod tests {
     #[test]
     fn audit_sequence_is_monotonic() {
         let mut sequence = AuditSequence::default();
-        assert_eq!(sequence.record(10, AuditKind::Decision).sequence, 0);
-        assert_eq!(sequence.record(11, AuditKind::Lifecycle).sequence, 1);
+        assert_eq!(
+            sequence.record(10, AuditKind::Decision).unwrap().sequence,
+            0
+        );
+        assert_eq!(
+            sequence.record(11, AuditKind::Lifecycle).unwrap().sequence,
+            1
+        );
+    }
+
+    #[test]
+    fn audit_sequence_refuses_to_reuse_the_maximum_value() {
+        let mut sequence = AuditSequence { next: u64::MAX };
+        assert_eq!(sequence.next_value(), None);
+        assert_eq!(sequence.record(10, AuditKind::Decision), None);
     }
 
     #[test]
