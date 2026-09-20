@@ -69,7 +69,7 @@ impl MarketTruthState {
             return Err(MarketTruthError::Stale);
         }
         if let Some(previous) = &self.snapshot {
-            if event.sequence < previous.sequence {
+            if event.sequence <= previous.sequence || event.observed_at_ms < previous.watermark_ms {
                 return Err(MarketTruthError::SequenceRegression);
             }
         }
@@ -142,6 +142,11 @@ mod tests {
         let regression = quote_event("run", "BTCUSDT", 1, 101, 99, 101, 100, 100);
         assert_eq!(
             state.apply(&regression, 101, 5),
+            Err(MarketTruthError::SequenceRegression)
+        );
+        let duplicate = quote_event("run", "BTCUSDT", 2, 102, 99, 101, 100, 100);
+        assert_eq!(
+            state.apply(&duplicate, 102, 5),
             Err(MarketTruthError::SequenceRegression)
         );
         let crossed = quote_event("run", "BTCUSDT", 3, 102, 101, 100, 100, 100);
