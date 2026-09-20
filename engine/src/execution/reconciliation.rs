@@ -65,14 +65,16 @@ pub enum ReconciliationAction {
 pub fn reconcile(input: ReconciliationInput) -> Vec<ReconciliationAction> {
     if has_duplicate_local_ids(&input.local_orders)
         || has_duplicate_remote_ids(&input.remote_orders)
-        || input
-            .local_orders
-            .iter()
-            .any(|order| order.executed_quantity < 0 || order.symbol.is_empty())
-        || input
-            .remote_orders
-            .iter()
-            .any(|order| order.executed_quantity < 0 || order.symbol.is_empty())
+        || input.local_orders.iter().any(|order| {
+            order.executed_quantity < 0
+                || order.client_order_id.trim().is_empty()
+                || order.symbol.trim().is_empty()
+        })
+        || input.remote_orders.iter().any(|order| {
+            order.executed_quantity < 0
+                || order.client_order_id.trim().is_empty()
+                || order.symbol.trim().is_empty()
+        })
     {
         return vec![ReconciliationAction::Halt {
             reason: "order reconciliation snapshot is structurally invalid",
@@ -318,6 +320,27 @@ mod tests {
             status: RemoteOrderStatus::New,
             executed_quantity: -1,
         });
+        assert_eq!(
+            reconcile(value),
+            vec![ReconciliationAction::Halt {
+                reason: "order reconciliation snapshot is structurally invalid",
+            }]
+        );
+    }
+
+    #[test]
+    fn blank_order_identity_halts_reconciliation() {
+        let mut value = input();
+        value.local_orders[0].client_order_id = " ".into();
+        assert_eq!(
+            reconcile(value),
+            vec![ReconciliationAction::Halt {
+                reason: "order reconciliation snapshot is structurally invalid",
+            }]
+        );
+
+        let mut value = input();
+        value.remote_orders[0].symbol = "\t".into();
         assert_eq!(
             reconcile(value),
             vec![ReconciliationAction::Halt {
