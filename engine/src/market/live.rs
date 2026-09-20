@@ -3,7 +3,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
 use thiserror::Error;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{http::Uri, Message};
 
 use super::{
     binance::{parse_market_message, BinanceMarketEvent, ParseError},
@@ -33,6 +33,8 @@ pub enum MarketStreamError {
     FrameTooLarge,
     #[error("market payload parse failed: {0:?}")]
     Parse(ParseError),
+    #[error("market stream configuration is invalid")]
+    InvalidConfig,
 }
 
 #[derive(Debug, Clone)]
@@ -58,6 +60,30 @@ pub enum BinanceMarketFeed {
 }
 
 impl BinanceMarketConfig {
+    fn validate_transport(&self) -> Result<(), MarketStreamError> {
+        let endpoint = self
+            .market_ws_base
+            .parse::<Uri>()
+            .map_err(|_| MarketStreamError::InvalidConfig)?;
+        if self.market_ws_base.trim() != self.market_ws_base
+            || endpoint.scheme_str() != Some("wss")
+            || endpoint.host().is_none()
+            || endpoint
+                .authority()
+                .is_some_and(|authority| authority.as_str().contains('@'))
+            || endpoint.query().is_some()
+            || self.price_scale > 18
+            || self.quantity_scale > 18
+            || self.max_frame_bytes == 0
+            || self.connect_timeout_ms == 0
+            || self.read_timeout_ms == 0
+            || !self.reconnect.validate()
+        {
+            return Err(MarketStreamError::InvalidConfig);
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn for_symbols<S: AsRef<str>>(
         market_ws_base: impl Into<String>,
@@ -120,6 +146,7 @@ impl BinanceMarketConfig {
     }
 
     pub fn subscription_endpoint(&self) -> Result<String, MarketStreamError> {
+        self.validate_transport()?;
         if self.subscriptions.is_empty() {
             return Err(MarketStreamError::NoSubscriptions);
         }
@@ -143,6 +170,7 @@ impl BinanceMarketConfig {
     }
 
     fn validated_subscriptions(&self) -> Result<Vec<BinanceSubscription>, MarketStreamError> {
+        self.validate_transport()?;
         if self.subscriptions.is_empty() {
             return Err(MarketStreamError::NoSubscriptions);
         }
@@ -157,6 +185,7 @@ impl BinanceMarketConfig {
         &self,
         max_subscriptions_per_shard: usize,
     ) -> Result<Vec<Self>, MarketStreamError> {
+        self.validate_transport()?;
         let plan = SubscriptionPlan::new(self.subscriptions.clone(), max_subscriptions_per_shard)
             .map_err(MarketStreamError::InvalidSubscriptionPlan)?;
         Ok(plan
@@ -506,6 +535,32 @@ mod tests {
         assert!(matches!(
             config.combined_stream_url(),
             Err(MarketStreamError::NoSubscriptions)
+        ));
+    }
+
+    #[test]
+    fn rejects_unsafe_or_incomplete_transport_configuration() {
+        let mut config = BinanceMarketConfig {
+            market_ws_base: "ws://demo-fstream.binance.com".into(),
+            subscriptions: vec![BinanceSubscription::new("ABCUSDT").unwrap()],
+            price_scale: 4,
+            quantity_scale: 2,
+            max_frame_bytes: 1_048_576,
+            connect_timeout_ms: 5_000,
+            read_timeout_ms: 15_000,
+            http_proxy: None,
+            reconnect: ReconnectPolicy::default(),
+        };
+        assert!(matches!(
+            config.combined_stream_url(),
+            Err(MarketStreamError::InvalidConfig)
+        ));
+
+        config.market_ws_base = "wss://demo-fstream.binance.com".into();
+        config.max_frame_bytes = 0;
+        assert!(matches!(
+            config.subscription_endpoint(),
+            Err(MarketStreamError::InvalidConfig)
         ));
     }
 }
