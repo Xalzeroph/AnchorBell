@@ -19,6 +19,7 @@ pub struct PreregistrationManifest {
 
 impl PreregistrationManifest {
     pub fn validate(&self) -> Result<(), &'static str> {
+        let digest = self.data_digest.strip_prefix("sha256:");
         if self.schema_version != VALIDATION_CONTRACT_SCHEMA_VERSION
             || self.manifest_id.trim().is_empty()
             || self.strategy_version.trim().is_empty()
@@ -26,8 +27,9 @@ impl PreregistrationManifest {
             || self.manifest_id.trim() != self.manifest_id
             || self.strategy_version.trim() != self.strategy_version
             || self.data_digest.trim() != self.data_digest
-            || !self.data_digest.starts_with("sha256:")
-            || self.data_digest == "sha256:uncomputed"
+            || !digest.is_some_and(|value| {
+                value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
             || self.horizons_ms.is_empty()
             || self.horizons_ms.first() == Some(&0)
             || self.min_effect_bps < 0
@@ -354,7 +356,7 @@ mod tests {
             schema_version: VALIDATION_CONTRACT_SCHEMA_VERSION,
             manifest_id: "m-1".to_owned(),
             strategy_version: "strategy-1".to_owned(),
-            data_digest: "sha256:data".to_owned(),
+            data_digest: format!("sha256:{}", "a".repeat(64)),
             horizons_ms: vec![1_000, 5_000],
             min_effect_bps: 5,
             alpha_ppm: 50_000,
@@ -370,7 +372,7 @@ mod tests {
             schema_version: VALIDATION_CONTRACT_SCHEMA_VERSION,
             manifest_id: "m-1".to_owned(),
             strategy_version: "strategy-1".to_owned(),
-            data_digest: "sha256:data".to_owned(),
+            data_digest: format!("sha256:{}", "a".repeat(64)),
             horizons_ms: vec![0, 1_000],
             min_effect_bps: 5,
             alpha_ppm: 50_000,
@@ -387,7 +389,7 @@ mod tests {
             schema_version: VALIDATION_CONTRACT_SCHEMA_VERSION,
             manifest_id: "m-unsealed".to_owned(),
             strategy_version: "strategy-1".to_owned(),
-            data_digest: "sha256:data".to_owned(),
+            data_digest: format!("sha256:{}", "a".repeat(64)),
             horizons_ms: vec![1_000],
             min_effect_bps: 5,
             alpha_ppm: 50_000,
