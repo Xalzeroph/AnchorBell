@@ -83,6 +83,10 @@ pub enum InstrumentRegistryError {
     InvalidSymbol(String),
     #[error("instrument registry venue is empty for {0}")]
     MissingVenue(String),
+    #[error("instrument registry source is empty")]
+    MissingSource,
+    #[error("instrument registry management profile is empty for {0}")]
+    MissingManagementProfile(String),
 }
 
 impl InstrumentRegistryConfig {
@@ -93,6 +97,10 @@ impl InstrumentRegistryConfig {
             return Err(InstrumentRegistryError::UnsupportedSchema(
                 config.schema_version,
             ));
+        }
+        config.source = config.source.trim().to_owned();
+        if config.source.is_empty() {
+            return Err(InstrumentRegistryError::MissingSource);
         }
         let mut seen = BTreeSet::new();
         for instrument in &mut config.instruments {
@@ -119,6 +127,11 @@ impl InstrumentRegistryConfig {
                 ));
             }
             instrument.management_profile = instrument.management_profile.trim().to_owned();
+            if instrument.management_profile.is_empty() {
+                return Err(InstrumentRegistryError::MissingManagementProfile(
+                    instrument.symbol.clone(),
+                ));
+            }
             instrument.source = instrument
                 .source
                 .take()
@@ -324,5 +337,21 @@ mod tests {
             instrument.eligibility_reason,
             "missing_external_asset_classification"
         );
+    }
+
+    #[test]
+    fn registry_requires_traceable_source_and_management_profile() {
+        let missing_source = r#"{"schema_version":1,"source":" ","instruments":[]}"#;
+        assert!(matches!(
+            InstrumentRegistryConfig::from_json(missing_source),
+            Err(InstrumentRegistryError::MissingSource)
+        ));
+        let missing_profile = r#"{"schema_version":1,"source":"test","instruments":[
+            {"symbol":"SAMSUNGUSDT","market_region":"korea","reference_venue":"KRX","asset_class":"ordinary_equity","management_profile":" "}
+        ]}"#;
+        assert!(matches!(
+            InstrumentRegistryConfig::from_json(missing_profile),
+            Err(InstrumentRegistryError::MissingManagementProfile(_))
+        ));
     }
 }
