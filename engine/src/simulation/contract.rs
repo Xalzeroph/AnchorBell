@@ -199,8 +199,12 @@ mod tests {
     #[test]
     fn manifest_rejects_malformed_sha256_digests() {
         let mut manifest = SimulationRunManifest::new(
-            "run-001", "batch", "policy-v1", 42,
-            vec!["CXMTUSDT".to_owned()], vec!["baseline".to_owned()],
+            "run-001",
+            "batch",
+            "policy-v1",
+            42,
+            vec!["CXMTUSDT".to_owned()],
+            vec!["baseline".to_owned()],
         );
         manifest.parameter_digest = "sha256:abc".into();
         manifest.data_digest = format!("sha256:{}", "0".repeat(64));
