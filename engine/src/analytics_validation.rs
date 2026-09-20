@@ -140,9 +140,7 @@ pub struct CompetingRiskSummary {
     pub adverse_rate_ppm: i64,
 }
 
-pub fn competing_risk(
-    records: &[EpisodeRecord],
-) -> Result<CompetingRiskSummary, &'static str> {
+pub fn competing_risk(records: &[EpisodeRecord]) -> Result<CompetingRiskSummary, &'static str> {
     validate_episode_records(records)?;
     let mut summary = CompetingRiskSummary::default();
     for record in records {
