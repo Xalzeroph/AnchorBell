@@ -207,6 +207,9 @@ impl FairValueEstimate {
             || volatility_pico_bps < 0
             || spread_pico_bps < 0
             || (anchor_observed_at_ms > 0 && now_ms < anchor_observed_at_ms)
+            || (anchor_observed_at_ms > 0
+                && anchor_valid_until_ms <= anchor_observed_at_ms
+                && max_anchor_age_ms == 0)
         {
             return None;
         }
@@ -499,6 +502,25 @@ mod tests {
                 1_101,
                 100,
                 1_000,
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn timestamped_anchor_requires_a_confidence_horizon() {
+        assert!(
+            FairValueEstimate::from_market_precise_with_anchor_lifetime_and_age(
+                PriceTicks(100_000),
+                PriceTicks(100_010),
+                PriceTicks(100_020),
+                PriceTicks(100_015),
+                5 * PICO_BPS_SCALE as i64,
+                2 * PICO_BPS_SCALE as i64,
+                100,
+                0,
+                100,
+                0,
             )
             .is_none()
         );
