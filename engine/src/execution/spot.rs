@@ -44,7 +44,11 @@ fn positive_decimal(value: &str) -> bool {
 }
 
 impl SpotOrderWire {
-    pub fn limit_maker_payload(&self, api_key: &str, secret: &str) -> Result<Value, SpotOrderError> {
+    pub fn limit_maker_payload(
+        &self,
+        api_key: &str,
+        secret: &str,
+    ) -> Result<Value, SpotOrderError> {
         if self.request_id.trim().is_empty()
             || self.request_id.trim() != self.request_id
             || self.client_order_id.trim().is_empty()
