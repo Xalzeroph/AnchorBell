@@ -90,6 +90,9 @@ impl LocalOrderBook {
         buffered: &[DepthUpdate],
     ) -> Result<usize, OrderBookError> {
         self.load_snapshot(last_update_id, bids, asks)?;
+        if buffered.is_empty() {
+            return Ok(0);
+        }
         let expected = last_update_id.saturating_add(1);
         let Some(first_index) = buffered
             .iter()
@@ -355,6 +358,21 @@ mod tests {
                 first: 12,
                 previous: None
             }
+        );
+    }
+
+    #[test]
+    fn snapshot_replay_accepts_an_empty_buffer() {
+        let mut book = LocalOrderBook::default();
+        assert_eq!(
+            book.load_snapshot_and_replay(10, &[(99, 3)], &[(101, 4)], &[]),
+            Ok(0)
+        );
+        assert!(book.is_valid());
+        assert_eq!(book.last_update_id(), Some(10));
+        assert_eq!(
+            book.apply_diff(&update(11, 12, Some(10))),
+            Ok(DepthApplyResult::Applied)
         );
     }
 
