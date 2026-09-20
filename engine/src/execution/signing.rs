@@ -55,8 +55,8 @@ pub fn signed_params(
         .get("apiKey")
         .is_some_and(|existing| existing != api_key)
         || ["timestamp", "recvWindow", "signature"]
-        .iter()
-        .any(|key| params.contains_key(*key))
+            .iter()
+            .any(|key| params.contains_key(*key))
     {
         return Err(SigningError::ReservedParameter);
     }
