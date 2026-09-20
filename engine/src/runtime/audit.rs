@@ -112,6 +112,15 @@ impl AuditSink {
         transition: HealthTransition,
         recorded_at_ms: u64,
     ) -> Result<(), io::Error> {
+        if transition.system_id.trim().is_empty()
+            || transition.observed_at_ms == 0
+            || recorded_at_ms < transition.observed_at_ms
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "runtime audit transition has invalid identity or timestamps",
+            ));
+        }
         if let Some(parent) = self.path.parent().filter(|p| !p.as_os_str().is_empty()) {
             tokio::fs::create_dir_all(parent).await?;
         }
@@ -191,5 +200,28 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(sequences, vec![0, 1]);
         let _ = tokio::fs::remove_file(path).await;
+    }
+
+    #[tokio::test]
+    async fn audit_sink_rejects_future_or_unidentified_transitions() {
+        let path = std::env::temp_dir().join(format!(
+            "anchorbell-runtime-audit-invalid-{}.jsonl",
+            std::process::id()
+        ));
+        let mut sink = AuditSink::from_environment(path.clone());
+        let invalid = HealthTransition {
+            system_id: "  ".to_owned(),
+            from: SystemState::Discovered,
+            to: SystemState::Ready,
+            stale: false,
+            observed_at_ms: 20,
+            diagnostics: Vec::new(),
+        };
+        let error = sink
+            .append_health_transition(invalid, 10)
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(!path.exists());
     }
 }
