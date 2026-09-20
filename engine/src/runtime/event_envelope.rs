@@ -81,7 +81,9 @@ impl CausalLedger {
         if self.committed.contains(&event.event_id) {
             return Err(EnvelopeError::DuplicateEvent);
         }
-        if event.sequence < self.last_sequence || event.state_version < self.last_state_version {
+        if (!self.committed.is_empty() && event.sequence <= self.last_sequence)
+            || event.state_version < self.last_state_version
+        {
             return Err(EnvelopeError::SequenceRegression);
         }
         self.committed.insert(event.event_id.clone());
@@ -124,6 +126,12 @@ mod tests {
         assert_eq!(ledger.commit(&event(2)), Err(EnvelopeError::DuplicateEvent));
         assert_eq!(
             ledger.commit(&event(1)),
+            Err(EnvelopeError::SequenceRegression)
+        );
+        let mut same_sequence = event(2);
+        same_sequence.event_id = "event-2-replacement".into();
+        assert_eq!(
+            ledger.commit(&same_sequence),
             Err(EnvelopeError::SequenceRegression)
         );
         ledger.commit(&event(3)).unwrap();
