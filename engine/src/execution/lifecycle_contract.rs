@@ -63,6 +63,10 @@ pub enum LifecycleContractError {
     StateRegression,
     #[error("order event timestamp regressed")]
     TimestampRegression,
+    #[error("order event timestamp is invalid")]
+    InvalidTimestamp,
+    #[error("order fill evidence is inconsistent")]
+    InvalidFillEvidence,
 }
 
 impl UnifiedOrderEvent {
@@ -79,6 +83,16 @@ impl UnifiedOrderEvent {
         }
         if self.average_price_ticks.is_some_and(|price| price <= 0) {
             return Err(LifecycleContractError::InvalidPrice);
+        }
+        if self.event_at_ms == 0 {
+            return Err(LifecycleContractError::InvalidTimestamp);
+        }
+        let filled_state = matches!(
+            self.state,
+            OrderLifecycleState::PartiallyFilled | OrderLifecycleState::Filled
+        );
+        if filled_state && (self.cumulative_quantity == 0 || self.average_price_ticks.is_none()) {
+            return Err(LifecycleContractError::InvalidFillEvidence);
         }
         Ok(())
     }
@@ -164,5 +178,18 @@ mod tests {
             invalid.validate(),
             Err(LifecycleContractError::InvalidPrice)
         );
+    }
+
+    #[test]
+    fn lifecycle_rejects_unstamped_or_inconsistent_fill_evidence() {
+        let mut invalid = event(OrderLifecycleState::Accepted, 0, 0);
+        assert_eq!(invalid.validate(), Err(LifecycleContractError::InvalidTimestamp));
+        invalid.event_at_ms = 1;
+        invalid.state = OrderLifecycleState::Filled;
+        invalid.cumulative_quantity = 0;
+        assert_eq!(invalid.validate(), Err(LifecycleContractError::InvalidFillEvidence));
+        invalid.cumulative_quantity = 1;
+        invalid.average_price_ticks = None;
+        assert_eq!(invalid.validate(), Err(LifecycleContractError::InvalidFillEvidence));
     }
 }
