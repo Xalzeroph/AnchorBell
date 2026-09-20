@@ -14,11 +14,27 @@ impl BacktestReport {
         self.event_count = self.event_count.saturating_add(1);
     }
 
-    pub fn record_fill(&mut self, quantity: i64, fee_ticks: i64, pnl_ticks: i64) {
-        self.fill_count = self.fill_count.saturating_add(1);
-        self.filled_quantity = self.filled_quantity.saturating_add(quantity);
-        self.fees_ticks = self.fees_ticks.saturating_add(fee_ticks);
-        self.realized_pnl_ticks = self.realized_pnl_ticks.saturating_add(pnl_ticks);
+    pub fn record_fill(&mut self, quantity: i64, fee_ticks: i64, pnl_ticks: i64) -> bool {
+        if quantity <= 0 || fee_ticks < 0 {
+            return false;
+        }
+        let Some(fill_count) = self.fill_count.checked_add(1) else {
+            return false;
+        };
+        let Some(filled_quantity) = self.filled_quantity.checked_add(quantity) else {
+            return false;
+        };
+        let Some(fees_ticks) = self.fees_ticks.checked_add(fee_ticks) else {
+            return false;
+        };
+        let Some(realized_pnl_ticks) = self.realized_pnl_ticks.checked_add(pnl_ticks) else {
+            return false;
+        };
+        self.fill_count = fill_count;
+        self.filled_quantity = filled_quantity;
+        self.fees_ticks = fees_ticks;
+        self.realized_pnl_ticks = realized_pnl_ticks;
+        true
     }
 
     pub fn record_position(&mut self, position: i64) {
@@ -43,7 +59,7 @@ mod tests {
     fn report_aggregates_fills_and_fees() {
         let mut report = BacktestReport::default();
         report.record_event();
-        report.record_fill(3, 2, 10);
+        assert!(report.record_fill(3, 2, 10));
         report.record_position(-8);
         report.record_rejected_entry();
         assert_eq!(report.event_count, 1);
@@ -51,5 +67,16 @@ mod tests {
         assert_eq!(report.net_pnl_ticks(), 8);
         assert_eq!(report.peak_absolute_position, 8);
         assert_eq!(report.rejected_entries, 1);
+    }
+
+    #[test]
+    fn invalid_or_overflowing_fills_do_not_mutate_the_report() {
+        let mut report = BacktestReport::default();
+        assert!(!report.record_fill(0, 1, 1));
+        assert!(!report.record_fill(1, -1, 1));
+        report.filled_quantity = i64::MAX;
+        let before = report;
+        assert!(!report.record_fill(1, 1, 1));
+        assert_eq!(report, before);
     }
 }
