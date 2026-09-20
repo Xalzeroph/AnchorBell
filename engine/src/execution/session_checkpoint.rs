@@ -224,9 +224,15 @@ mod tests {
     #[test]
     fn checkpoint_rejects_blank_and_duplicate_identity_detail() {
         let mut checkpoint = SessionCheckpoint::new("session-1", " ", "BTCUSDT");
-        assert!(matches!(checkpoint.validate(), Err(CheckpointError::InvalidIdentity)));
+        assert!(matches!(
+            checkpoint.validate(),
+            Err(CheckpointError::InvalidIdentity)
+        ));
         checkpoint.environment = "simulation".into();
         checkpoint.working_order_ids = vec!["order-1".into(), "order-1".into()];
-        assert!(matches!(checkpoint.validate(), Err(CheckpointError::InvalidIdentity)));
+        assert!(matches!(
+            checkpoint.validate(),
+            Err(CheckpointError::InvalidIdentity)
+        ));
     }
 }
