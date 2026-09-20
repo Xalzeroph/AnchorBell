@@ -291,6 +291,9 @@ mod tests {
         let mut registry = MethodRegistry::new(Vec::<String>::new());
         let spec = MethodSpec::root(MethodId::new("M1").unwrap(), MethodLayer::Signal)
             .with_overlay(" overlay ");
-        assert_eq!(registry.register(spec), Err(MethodGraphError::InvalidMetadata));
+        assert_eq!(
+            registry.register(spec),
+            Err(MethodGraphError::InvalidMetadata)
+        );
     }
 }
