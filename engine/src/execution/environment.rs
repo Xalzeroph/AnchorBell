@@ -117,6 +117,16 @@ impl BinanceRuntimeConfig {
                 || endpoint.public_market_ws_base.trim().is_empty()
                 || endpoint.order_ws_base.trim().is_empty()
                 || endpoint.user_data_ws_base.trim().is_empty()
+                || endpoint.rest_base.trim() != endpoint.rest_base
+                || !endpoint.rest_base.starts_with("https://")
+                || [
+                    &endpoint.market_ws_base,
+                    &endpoint.public_market_ws_base,
+                    &endpoint.order_ws_base,
+                    &endpoint.user_data_ws_base,
+                ]
+                .iter()
+                .any(|value| value.trim() != value.as_str() || !value.starts_with("wss://"))
         }) || self.request_weights.generic == 0
             || self.request_weights.exchange_info == 0
             || self.request_weights.funding == 0
@@ -218,6 +228,27 @@ mod tests {
                     "Binance operational risk defaults require positive timing horizons and non-negative basis-point penalties"
                 ),
                 "{field} must fail closed"
+            );
+        }
+    }
+
+    #[test]
+    fn runtime_config_requires_secure_canonical_endpoints() {
+        let base: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../config/anchorbell-binance-runtime.json"
+        )))
+        .unwrap();
+        for (field, value) in [
+            ("rest_base", "http://example.test"),
+            ("market_ws_base", " ws://example.test "),
+        ] {
+            let mut invalid = base.clone();
+            invalid["environments"]["testnet"][field] = serde_json::json!(value);
+            let config: BinanceRuntimeConfig = serde_json::from_value(invalid).unwrap();
+            assert_eq!(
+                config.validate(),
+                Err("Binance runtime configuration contains missing or zero values")
             );
         }
     }
