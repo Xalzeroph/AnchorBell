@@ -58,7 +58,7 @@ pub struct CostModel {
 
 impl CostModel {
     pub fn fee_ticks(self, notional_ticks: i64) -> i64 {
-        if self.fee_denominator <= 0 {
+        if self.fee_denominator <= 0 || notional_ticks < 0 {
             return i64::MAX;
         }
         let fee = i128::from(notional_ticks) * i128::from(self.maker_fee_numerator)
@@ -218,5 +218,15 @@ mod tests {
             funding_ticks: 0,
         };
         assert_eq!(model.fee_ticks(i64::MAX), i64::MAX);
+    }
+
+    #[test]
+    fn fee_model_rejects_negative_notional() {
+        let model = CostModel {
+            maker_fee_numerator: 1,
+            fee_denominator: 1_000,
+            funding_ticks: 0,
+        };
+        assert_eq!(model.fee_ticks(-1), i64::MAX);
     }
 }
