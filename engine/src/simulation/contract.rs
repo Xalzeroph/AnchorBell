@@ -92,8 +92,8 @@ impl SimulationRunManifest {
         ];
         if self.schema_version != SIMULATION_MANIFEST_SCHEMA_VERSION
             || required.iter().any(|value| value.trim().is_empty())
-            || self.parameter_digest == "sha256:uncomputed"
-            || self.data_digest == "sha256:uncomputed"
+            || !valid_digest(&self.parameter_digest)
+            || !valid_digest(&self.data_digest)
             || self
                 .parent_policy_id
                 .as_ref()
@@ -130,6 +130,13 @@ impl SimulationRunManifest {
         }
         Ok(())
     }
+}
+
+fn valid_digest(value: &str) -> bool {
+    let Some(hex) = value.strip_prefix("sha256:") else {
+        return false;
+    };
+    hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 #[cfg(test)]
@@ -186,6 +193,17 @@ mod tests {
             vec!["CXMTUSDT".to_owned()],
             vec!["baseline".to_owned()],
         );
+        assert!(manifest.validate().is_err());
+    }
+
+    #[test]
+    fn manifest_rejects_malformed_sha256_digests() {
+        let mut manifest = SimulationRunManifest::new(
+            "run-001", "batch", "policy-v1", 42,
+            vec!["CXMTUSDT".to_owned()], vec!["baseline".to_owned()],
+        );
+        manifest.parameter_digest = "sha256:abc".into();
+        manifest.data_digest = format!("sha256:{}", "0".repeat(64));
         assert!(manifest.validate().is_err());
     }
 }
