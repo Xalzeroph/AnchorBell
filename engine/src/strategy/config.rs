@@ -196,6 +196,9 @@ impl StrategyProfile {
         {
             return Err("strategy profile contains invalid numeric or experiment values".into());
         }
+        if self.capital_usdt_ticks()? <= 0 {
+            return Err("capital_usdt must be positive".into());
+        }
         self.emergency_execution.validate().map_err(str::to_owned)?;
         self.fee_schedule.validate().map_err(str::to_owned)?;
         if self.fee_ppm != self.fee_schedule.maker_fee_ppm
@@ -341,5 +344,17 @@ mod tests {
         let mut profile = StrategyProfile::load(path).unwrap();
         profile.threshold_scale_ppm = 999_999;
         assert!(profile.validate().is_err());
+    }
+
+    #[test]
+    fn profile_validation_rejects_malformed_or_zero_capital() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../config/anchorbell-simulation.json");
+        let mut profile = StrategyProfile::load(path).unwrap();
+
+        for invalid in ["not-a-number", "0", "0.00000000"] {
+            profile.capital_usdt = invalid.into();
+            assert!(profile.validate().is_err(), "accepted capital {invalid}");
+        }
     }
 }
