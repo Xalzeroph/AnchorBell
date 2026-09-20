@@ -11,7 +11,7 @@ pub struct StaticAnchor {
 
 impl StaticAnchor {
     pub fn new(price: PriceTicks, observed_at_ms: u64, valid_until_ms: u64) -> Option<Self> {
-        if price.0 <= 0 || valid_until_ms <= observed_at_ms {
+        if price.0 <= 0 || observed_at_ms == 0 || valid_until_ms <= observed_at_ms {
             return None;
         }
         Some(Self {
@@ -90,6 +90,7 @@ mod tests {
     #[test]
     fn rejects_invalid_anchor_interval() {
         assert!(StaticAnchor::new(PriceTicks(0), 10, 20).is_none());
+        assert!(StaticAnchor::new(PriceTicks(100), 0, 20).is_none());
         assert!(StaticAnchor::new(PriceTicks(100), 20, 20).is_none());
     }
 
