@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeSet,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -98,6 +99,16 @@ impl RunSpec {
         if self.universe.trim().is_empty() || self.strategies.is_empty() {
             return Err(RunRegistryError::InvalidSpec(
                 "universe and strategies are required",
+            ));
+        }
+        if self.build_identity.trim().is_empty()
+            || self.strategies.iter().any(|value| value.trim().is_empty())
+            || self.ablations.iter().any(|value| value.trim().is_empty())
+            || self.strategies.iter().collect::<BTreeSet<_>>().len() != self.strategies.len()
+            || self.ablations.iter().collect::<BTreeSet<_>>().len() != self.ablations.len()
+        {
+            return Err(RunRegistryError::InvalidSpec(
+                "build, strategy, and ablation identities must be non-empty and unique",
             ));
         }
         if self.checkpoint_interval_ms == 0 || self.max_stale_ms == 0 {
@@ -430,6 +441,12 @@ mod tests {
             auto_restart: true,
             build_identity: "test".into(),
         };
+        let mut invalid = spec.clone();
+        invalid.strategies.push("m1".into());
+        assert!(invalid.validate().is_err());
+        invalid = spec.clone();
+        invalid.build_identity = " ".into();
+        assert!(invalid.validate().is_err());
         registry.create(spec, 10).unwrap();
         registry
             .transition("run-1", RunStatus::Recovering, 20)
