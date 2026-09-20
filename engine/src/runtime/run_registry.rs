@@ -200,6 +200,9 @@ impl RunRegistry {
     pub fn create(&self, spec: RunSpec, now_ms: u64) -> Result<RunRecord, RunRegistryError> {
         let _lock = self.acquire_lock()?;
         spec.validate()?;
+        if now_ms == 0 {
+            return Err(RunRegistryError::InvalidSpec("run timestamp must be positive"));
+        }
         let record = RunRecord {
             spec,
             status: RunStatus::Created,
@@ -235,6 +238,7 @@ impl RunRegistry {
     ) -> Result<RunRecord, RunRegistryError> {
         let _lock = self.acquire_lock()?;
         let mut record = self.read(run_id)?;
+        validate_record_time(&record, now_ms)?;
         record.status = status;
         record.updated_at_ms = now_ms;
         if matches!(record.status, RunStatus::Recovering) {
@@ -252,6 +256,7 @@ impl RunRegistry {
     ) -> Result<RunRecord, RunRegistryError> {
         let _lock = self.acquire_lock()?;
         let mut record = self.read(run_id)?;
+        validate_record_time(&record, now_ms)?;
         let owner_id = owner_id.into();
         if owner_id.trim().is_empty() {
             return Err(RunRegistryError::InvalidSpec("owner identity is required"));
@@ -279,6 +284,10 @@ impl RunRegistry {
     pub fn heartbeat(&self, run_id: &str, now_ms: u64) -> Result<RunRecord, RunRegistryError> {
         let _lock = self.acquire_lock()?;
         let mut record = self.read(run_id)?;
+        validate_record_time(&record, now_ms)?;
+        if now_ms < record.last_heartbeat_ms {
+            return Err(RunRegistryError::InvalidSpec("heartbeat timestamp regressed"));
+        }
         record.last_heartbeat_ms = now_ms;
         record.updated_at_ms = now_ms;
         self.write(&record)?;
@@ -308,6 +317,10 @@ impl RunRegistry {
     ) -> Result<Option<RunRecord>, RunRegistryError> {
         let _lock = self.acquire_lock()?;
         let mut record = self.read(run_id)?;
+        validate_record_time(&record, now_ms)?;
+        if now_ms < record.last_heartbeat_ms {
+            return Err(RunRegistryError::InvalidSpec("recovery timestamp precedes heartbeat"));
+        }
         let stale = now_ms.saturating_sub(record.last_heartbeat_ms) > record.spec.max_stale_ms;
         if !stale || !matches!(record.status, RunStatus::Running | RunStatus::Degraded) {
             return Ok(None);
@@ -333,6 +346,7 @@ impl RunRegistry {
     ) -> Result<RunRecord, RunRegistryError> {
         let _lock = self.acquire_lock()?;
         let mut record = self.read(run_id)?;
+        validate_record_time(&record, now_ms)?;
         let checkpoint = checkpoint.into();
         let mut digest = Sha256::new();
         digest.update(checkpoint.as_bytes());
@@ -351,6 +365,7 @@ impl RunRegistry {
     ) -> Result<RunRecord, RunRegistryError> {
         let _lock = self.acquire_lock()?;
         let mut record = self.read(run_id)?;
+        validate_record_time(&record, now_ms)?;
         record.status = RunStatus::Failed;
         record.last_error = Some(error.into());
         record.recovery_reason = Some("runtime_failed".into());
@@ -371,6 +386,15 @@ impl RunRegistry {
         replace_file(&tmp, &path)?;
         Ok(())
     }
+}
+
+fn validate_record_time(record: &RunRecord, now_ms: u64) -> Result<(), RunRegistryError> {
+    if now_ms == 0 || now_ms < record.updated_at_ms {
+        return Err(RunRegistryError::InvalidSpec(
+            "run registry timestamp must be positive and monotonic",
+        ));
+    }
+    Ok(())
 }
 
 fn unix_ms() -> u64 {
@@ -467,6 +491,10 @@ mod tests {
             .checkpoint_digest
             .as_deref()
             .is_some_and(|digest| digest.starts_with("sha256:")));
+        assert!(matches!(
+            registry.heartbeat("run-1", 59),
+            Err(RunRegistryError::InvalidSpec(_))
+        ));
         let _ = fs::remove_dir_all(root);
     }
 }
