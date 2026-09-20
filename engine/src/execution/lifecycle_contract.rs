@@ -154,9 +154,15 @@ mod tests {
     fn lifecycle_rejects_missing_event_identity_and_invalid_price() {
         let mut invalid = event(OrderLifecycleState::Accepted, 1, 0);
         invalid.event_id = "  ".into();
-        assert_eq!(invalid.validate(), Err(LifecycleContractError::EmptyIdentity));
+        assert_eq!(
+            invalid.validate(),
+            Err(LifecycleContractError::EmptyIdentity)
+        );
         invalid.event_id = "event-1".into();
         invalid.average_price_ticks = Some(0);
-        assert_eq!(invalid.validate(), Err(LifecycleContractError::InvalidPrice));
+        assert_eq!(
+            invalid.validate(),
+            Err(LifecycleContractError::InvalidPrice)
+        );
     }
 }
