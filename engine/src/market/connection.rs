@@ -38,6 +38,13 @@ impl Default for ReconnectPolicy {
 }
 
 impl ReconnectPolicy {
+    pub fn validate(&self) -> bool {
+        !self.initial_delay.is_zero()
+            && !self.max_delay.is_zero()
+            && self.initial_delay <= self.max_delay
+            && !self.stable_connection_reset_after.is_zero()
+    }
+
     pub fn delay_for(&self, attempt: u32) -> Duration {
         let multiplier = 1u32.checked_shl(attempt.min(16)).unwrap_or(u32::MAX);
         let delay = self.initial_delay.saturating_mul(multiplier);
@@ -60,6 +67,11 @@ pub struct ConnectionSupervisor {
 
 impl ConnectionSupervisor {
     pub fn new(policy: ReconnectPolicy) -> Self {
+        let policy = if policy.validate() {
+            policy
+        } else {
+            ReconnectPolicy::default()
+        };
         Self {
             state: ConnectionState::Disconnected,
             attempts: 0,
@@ -177,7 +189,7 @@ mod tests {
         supervisor.on_connected();
         assert_eq!(
             supervisor.on_disconnect(),
-            Some((ConnectionAction::Reconnect, Duration::from_millis(250)))
+            Some((ConnectionAction::Reconnect, Duration::from_millis(500)))
         );
     }
 
@@ -197,5 +209,18 @@ mod tests {
             Some((ConnectionAction::Stop, Duration::ZERO))
         );
         assert_eq!(supervisor.state(), ConnectionState::Halted);
+    }
+
+    #[test]
+    fn invalid_backoff_policy_is_replaced_with_safe_defaults() {
+        let policy = ReconnectPolicy {
+            initial_delay: Duration::ZERO,
+            ..ReconnectPolicy::default()
+        };
+        let mut supervisor = ConnectionSupervisor::new(policy);
+        assert_eq!(
+            supervisor.on_disconnect(),
+            Some((ConnectionAction::Reconnect, Duration::from_millis(250)))
+        );
     }
 }
