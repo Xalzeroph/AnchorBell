@@ -27,7 +27,11 @@ impl FreshnessPolicy {
     }
 
     pub fn validate(self, observed_at_ms: u64, now_ms: u64) -> FreshnessState {
-        if observed_at_ms == 0 || observed_at_ms > now_ms {
+        if self.fallback_after_ms == 0
+            || self.refresh_after_ms > self.fallback_after_ms
+            || observed_at_ms == 0
+            || observed_at_ms > now_ms
+        {
             return FreshnessState::Invalid;
         }
         let age = now_ms.saturating_sub(observed_at_ms);
@@ -47,4 +51,17 @@ pub enum FreshnessState {
     Reusable,
     Expired,
     Invalid,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_freshness_window_fails_closed() {
+        let policy = FreshnessPolicy::new(FreshnessClass::Quote, 1_000, 500);
+        assert_eq!(policy.validate(100, 100), FreshnessState::Invalid);
+        let zero = FreshnessPolicy::new(FreshnessClass::Quote, 0, 0);
+        assert_eq!(zero.validate(100, 100), FreshnessState::Invalid);
+    }
 }
