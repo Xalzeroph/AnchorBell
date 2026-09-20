@@ -239,11 +239,17 @@ mod tests {
             "/../config/anchorbell-binance-runtime.json"
         )))
         .unwrap();
-        for (field, value) in [("rest_base", "http://example.test"), ("market_ws_base", " ws://example.test ")] {
+        for (field, value) in [
+            ("rest_base", "http://example.test"),
+            ("market_ws_base", " ws://example.test "),
+        ] {
             let mut invalid = base.clone();
             invalid["environments"]["testnet"][field] = serde_json::json!(value);
             let config: BinanceRuntimeConfig = serde_json::from_value(invalid).unwrap();
-            assert_eq!(config.validate(), Err("Binance runtime configuration contains missing or zero values"));
+            assert_eq!(
+                config.validate(),
+                Err("Binance runtime configuration contains missing or zero values")
+            );
         }
     }
 
