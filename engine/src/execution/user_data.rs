@@ -390,7 +390,7 @@ mod tests {
             .into_bytes();
         assert!(matches!(
             parse_user_data_message(&payload),
-            Err(UserDataError::Missing("order identity"))
+            Err(UserDataError::Invalid("order update"))
         ));
     }
 
