@@ -229,6 +229,14 @@ pub fn resolve(key: &str, ablations: &[String]) -> Result<SimulationPolicyVarian
         })
         .ok_or("unknown strategy method")?;
 
+    let mut normalized_ablations = std::collections::BTreeSet::new();
+    if ablations.iter().any(|ablation| {
+        let normalized = ablation.trim().to_ascii_lowercase();
+        normalized.is_empty() || !normalized_ablations.insert(normalized)
+    }) {
+        return Err("duplicate or empty strategy method ablation");
+    }
+
     if ablations.iter().any(|ablation| {
         !descriptor
             .supported_ablations
@@ -265,6 +273,14 @@ mod tests {
         assert_eq!(
             resolve("m8_funding_aware", &["funding".to_owned()]).unwrap(),
             SimulationPolicyVariant::M8FundingDisabled
+        );
+    }
+
+    #[test]
+    fn duplicate_ablations_are_rejected() {
+        assert_eq!(
+            resolve("m8", &["funding".into(), " FUNDING ".into()]),
+            Err("duplicate or empty strategy method ablation")
         );
     }
 
