@@ -185,7 +185,7 @@ impl EvidenceAccumulator {
         ) else {
             return Vec::new();
         };
-        let price_ticks = bid.saturating_add(ask) / 2;
+        let price_ticks = midpoint_ticks(bid, ask);
         if price_ticks <= 0 || anchor.close_price_ticks <= 0 || index_ticks <= 0 {
             return Vec::new();
         }
@@ -366,6 +366,12 @@ impl EvidenceAccumulator {
         }
     }
 }
+
+fn midpoint_ticks(bid: i64, ask: i64) -> i64 {
+    let midpoint = i128::from(bid) + (i128::from(ask) - i128::from(bid)) / 2;
+    midpoint.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+}
+
 fn mean_i128(sum: i128, count: u64) -> i64 {
     if count == 0 {
         0
@@ -522,5 +528,10 @@ mod tests {
             ..EvidenceConfig::default()
         });
         assert_eq!(accumulator.config.horizons_ms, vec![1_000]);
+    }
+
+    #[test]
+    fn evidence_midpoint_preserves_extreme_positive_prices() {
+        assert_eq!(midpoint_ticks(i64::MAX - 2, i64::MAX), i64::MAX - 1);
     }
 }
