@@ -38,6 +38,9 @@ impl EmergencyExecutionPolicy {
             || self.max_participation_bps == 0
             || self.max_participation_bps > 10_000
             || self.minimum_maker_confidence_bps > 10_000
+            || self.cooldown_ms == 0
+            || self.safety_buffer_ms == 0
+            || self.max_participation_bps < 100
             || self.taker_fee_ppm < 0
             || self.urgency_cost_bps_per_second < 0
             || self.deadline_penalty_bps < 0
