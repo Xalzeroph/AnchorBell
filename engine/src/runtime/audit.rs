@@ -71,22 +71,22 @@ pub struct AuditSink {
     next_sequence: u64,
 }
 
-fn next_sequence_from_body(body: &str) -> u64 {
-    body.lines()
-        .rev()
-        .find_map(|line| {
-            serde_json::from_str::<serde_json::Value>(line)
-                .ok()?
-                .get("sequence")?
-                .as_u64()
-                .and_then(|sequence| sequence.checked_add(1))
-        })
-        .unwrap_or(0)
+fn next_sequence_from_body(body: &str) -> io::Result<u64> {
+    let Some(line) = body.lines().rev().find(|line| !line.trim().is_empty()) else {
+        return Ok(0);
+    };
+    let sequence = serde_json::from_str::<serde_json::Value>(line)
+        .ok()
+        .and_then(|value| value.get("sequence")?.as_u64())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid audit tail"))?;
+    sequence
+        .checked_add(1)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "audit sequence exhausted"))
 }
 
 fn persisted_next_sequence(path: &Path) -> io::Result<u64> {
     match std::fs::read_to_string(path) {
-        Ok(body) => Ok(next_sequence_from_body(&body)),
+        Ok(body) => next_sequence_from_body(&body),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(0),
         Err(error) => Err(error),
     }
@@ -126,6 +126,12 @@ impl AuditSink {
         }
         let _lock = AuditFileLock::acquire(&self.path).await?;
         self.next_sequence = self.next_sequence.max(persisted_next_sequence(&self.path)?);
+        if self.next_sequence == u64::MAX {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "audit sequence exhausted",
+            ));
+        }
         let event = RuntimeAuditEvent {
             schema_version: RUNTIME_AUDIT_SCHEMA_VERSION,
             sequence: self.next_sequence,
@@ -143,7 +149,7 @@ impl AuditSink {
             .await?;
         file.write_all(&bytes).await?;
         file.flush().await?;
-        self.next_sequence = self.next_sequence.saturating_add(1);
+        self.next_sequence += 1;
         Ok(())
     }
 }
@@ -223,5 +229,24 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn audit_tail_corruption_or_exhaustion_fails_closed() {
+        assert_eq!(next_sequence_from_body("").unwrap(), 0);
+        assert_eq!(
+            next_sequence_from_body(r#"{"sequence":41}"#).unwrap(),
+            42
+        );
+        assert_eq!(
+            next_sequence_from_body("{not-json").unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            next_sequence_from_body(&format!(r#"{{"sequence":{}}}"#, u64::MAX))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 }
