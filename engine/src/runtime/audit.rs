@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn audit_tail_corruption_or_exhaustion_fails_closed() {
         assert_eq!(next_sequence_from_body("").unwrap(), 0);
-        assert_eq!(next_sequence_from_body(r#"{""sequence"":41}"#).unwrap(), 42);
+        assert_eq!(next_sequence_from_body(r#"{"sequence":41}"#).unwrap(), 42);
         assert_eq!(
             next_sequence_from_body("{not-json").unwrap_err().kind(),
             io::ErrorKind::InvalidData
