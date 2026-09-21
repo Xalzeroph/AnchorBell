@@ -112,7 +112,10 @@ impl HistoricalFileSummary {
                 });
             }
         }
-        self.row_count = self.row_count.saturating_add(1);
+        self.row_count = self
+            .row_count
+            .checked_add(1)
+            .ok_or(DataError::RowCountOverflow)?;
         self.first_timestamp_ms.get_or_insert(timestamp_ms);
         self.last_timestamp_ms = Some(timestamp_ms);
         Ok(())
@@ -126,6 +129,7 @@ pub enum DataError {
     MissingInterval,
     InvalidInterval,
     EmptyDataset,
+    RowCountOverflow,
     Io,
     InvalidRow {
         expected_at_least: usize,
@@ -576,5 +580,17 @@ mod tests {
                 .unwrap()
                 .contains("/1M/")
         );
+    }
+
+    #[test]
+    fn summary_rejects_row_count_exhaustion() {
+        let mut summary = HistoricalFileSummary {
+            row_count: u64::MAX,
+            first_timestamp_ms: Some(1),
+            last_timestamp_ms: Some(1),
+        };
+        assert_eq!(summary.record(2, false), Err(DataError::RowCountOverflow));
+        assert_eq!(summary.row_count, u64::MAX);
+        assert_eq!(summary.last_timestamp_ms, Some(1));
     }
 }
