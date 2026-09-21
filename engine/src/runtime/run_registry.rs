@@ -76,6 +76,8 @@ pub enum RunRegistryError {
     LeaseConflict,
     #[error("run registry lock could not be acquired")]
     LockTimeout,
+    #[error("run registry counter exhausted: {0}")]
+    CounterExhausted(&'static str),
 }
 
 impl RunSpec {
@@ -244,7 +246,10 @@ impl RunRegistry {
         record.status = status;
         record.updated_at_ms = now_ms;
         if matches!(record.status, RunStatus::Recovering) {
-            record.restart_count = record.restart_count.saturating_add(1);
+            record.restart_count = record
+                .restart_count
+                .checked_add(1)
+                .ok_or(RunRegistryError::CounterExhausted("restart_count"))?;
         }
         self.write(&record)?;
         Ok(record)
@@ -270,7 +275,10 @@ impl RunRegistry {
         {
             return Err(RunRegistryError::LeaseConflict);
         }
-        record.attempt_id = record.attempt_id.saturating_add(1);
+        record.attempt_id = record
+            .attempt_id
+            .checked_add(1)
+            .ok_or(RunRegistryError::CounterExhausted("attempt_id"))?;
         record.owner_id = Some(owner_id.clone());
         record.fencing_token = Some(format!(
             "{}-{}-{}",
@@ -335,7 +343,10 @@ impl RunRegistry {
             record.status = RunStatus::Halted;
         } else {
             record.status = RunStatus::Recovering;
-            record.restart_count = record.restart_count.saturating_add(1);
+            record.restart_count = record
+                .restart_count
+                .checked_add(1)
+                .ok_or(RunRegistryError::CounterExhausted("restart_count"))?;
         }
         record.last_error = Some("heartbeat expired; runtime recovery required".into());
         record.recovery_reason = Some("heartbeat_expired".into());
@@ -500,6 +511,43 @@ mod tests {
         assert!(matches!(
             registry.heartbeat("run-1", 59),
             Err(RunRegistryError::InvalidSpec(_))
+        ));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn registry_refuses_to_reuse_exhausted_fencing_counters() {
+        let root = std::env::temp_dir().join(format!("anchorbell-run-exhausted-{}", now_ms()));
+        let registry = RunRegistry::new(&root);
+        let spec = RunSpec {
+            schema_version: RUN_REGISTRY_SCHEMA_VERSION,
+            run_id: "run-exhausted".into(),
+            mode: RunMode::Simulation,
+            policy_id: "policy-1".into(),
+            capital_currency: "USDT".into(),
+            capital_minor_units: 1_000,
+            universe: "frozen-close-ah".into(),
+            strategies: vec!["m1".into()],
+            ablations: vec![],
+            checkpoint_interval_ms: 1_000,
+            max_stale_ms: 5_000,
+            auto_restart: true,
+            build_identity: "test".into(),
+        };
+        let mut record = registry.create(spec, 10).unwrap();
+        record.attempt_id = u64::MAX;
+        registry.write(&record).unwrap();
+        assert!(matches!(
+            registry.claim("run-exhausted", "owner", 20),
+            Err(RunRegistryError::CounterExhausted("attempt_id"))
+        ));
+
+        record.attempt_id = 0;
+        record.restart_count = u32::MAX;
+        registry.write(&record).unwrap();
+        assert!(matches!(
+            registry.transition("run-exhausted", RunStatus::Recovering, 20),
+            Err(RunRegistryError::CounterExhausted("restart_count"))
         ));
         let _ = fs::remove_dir_all(root);
     }

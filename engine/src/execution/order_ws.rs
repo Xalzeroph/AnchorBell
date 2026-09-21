@@ -21,7 +21,7 @@ fn validate_maker_order_payload(payload: &Value) -> Result<(), OrderTransportErr
         params
             .get(name)
             .and_then(Value::as_str)
-            .is_some_and(|value| !value.is_empty())
+            .is_some_and(|value| !value.is_empty() && value.trim() == value)
     };
     if params.get("type").and_then(Value::as_str) != Some("LIMIT")
         || params.get("timeInForce").and_then(Value::as_str) != Some("GTX")
@@ -34,6 +34,28 @@ fn validate_maker_order_payload(payload: &Value) -> Result<(), OrderTransportErr
             params.get("side").and_then(Value::as_str),
             Some("BUY" | "SELL")
         )
+    {
+        return Err(OrderTransportError::NonMakerOrder);
+    }
+    let valid_positive_decimal = |name: &str| {
+        params
+            .get(name)
+            .and_then(Value::as_str)
+            .is_some_and(|value| {
+                let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+                !whole.is_empty()
+                    && whole.bytes().all(|byte| byte.is_ascii_digit())
+                    && fraction.bytes().all(|byte| byte.is_ascii_digit())
+                    && (!value.contains('.') || !fraction.is_empty())
+                    && value.bytes().any(|byte| matches!(byte, b'1'..=b'9'))
+            })
+    };
+    if !params["symbol"].as_str().is_some_and(|symbol| {
+        symbol
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+    }) || !valid_positive_decimal("price")
+        || !valid_positive_decimal("quantity")
     {
         return Err(OrderTransportError::NonMakerOrder);
     }
@@ -148,6 +170,7 @@ impl BinanceOrderWebSocket {
         let request_id = payload
             .get("id")
             .and_then(Value::as_str)
+            .filter(|value| !value.is_empty() && value.trim() == *value)
             .ok_or(OrderTransportError::CorrelationMismatch)?
             .to_string();
         self.socket
@@ -282,6 +305,35 @@ mod tests {
             validate_maker_order_payload(&payload),
             Err(OrderTransportError::NonMakerOrder)
         ));
+    }
+
+    #[test]
+    fn rejects_non_positive_or_noncanonical_maker_fields() {
+        for (field, value) in [
+            ("price", "0"),
+            ("quantity", "-1"),
+            ("symbol", "abcusdt"),
+            ("newClientOrderId", " order-1"),
+        ] {
+            let mut payload = serde_json::json!({
+                "id": "order-1",
+                "method": "order.place",
+                "params": {
+                    "symbol": "ABCUSDT",
+                    "side": "BUY",
+                    "type": "LIMIT",
+                    "timeInForce": "GTX",
+                    "price": "10",
+                    "quantity": "1",
+                    "newClientOrderId": "order-1"
+                }
+            });
+            payload["params"][field] = Value::String(value.to_owned());
+            assert!(matches!(
+                validate_maker_order_payload(&payload),
+                Err(OrderTransportError::NonMakerOrder)
+            ));
+        }
     }
 
     #[test]

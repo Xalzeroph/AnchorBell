@@ -10,8 +10,12 @@ pub struct BacktestReport {
 }
 
 impl BacktestReport {
-    pub fn record_event(&mut self) {
-        self.event_count = self.event_count.saturating_add(1);
+    pub fn record_event(&mut self) -> bool {
+        let Some(event_count) = self.event_count.checked_add(1) else {
+            return false;
+        };
+        self.event_count = event_count;
+        true
     }
 
     pub fn record_fill(&mut self, quantity: i64, fee_ticks: i64, pnl_ticks: i64) -> bool {
@@ -42,8 +46,12 @@ impl BacktestReport {
         self.peak_absolute_position = self.peak_absolute_position.max(absolute);
     }
 
-    pub fn record_rejected_entry(&mut self) {
-        self.rejected_entries = self.rejected_entries.saturating_add(1);
+    pub fn record_rejected_entry(&mut self) -> bool {
+        let Some(rejected_entries) = self.rejected_entries.checked_add(1) else {
+            return false;
+        };
+        self.rejected_entries = rejected_entries;
+        true
     }
 
     pub fn net_pnl_ticks(&self) -> i64 {
@@ -58,10 +66,10 @@ mod tests {
     #[test]
     fn report_aggregates_fills_and_fees() {
         let mut report = BacktestReport::default();
-        report.record_event();
+        assert!(report.record_event());
         assert!(report.record_fill(3, 2, 10));
         report.record_position(-8);
-        report.record_rejected_entry();
+        assert!(report.record_rejected_entry());
         assert_eq!(report.event_count, 1);
         assert_eq!(report.fill_count, 1);
         assert_eq!(report.net_pnl_ticks(), 8);
@@ -78,5 +86,18 @@ mod tests {
         let before = report;
         assert!(!report.record_fill(1, 1, 1));
         assert_eq!(report, before);
+    }
+
+    #[test]
+    fn exhausted_evidence_counters_fail_without_reusing_values() {
+        let mut report = BacktestReport {
+            event_count: u64::MAX,
+            rejected_entries: u64::MAX,
+            ..BacktestReport::default()
+        };
+        assert!(!report.record_event());
+        assert!(!report.record_rejected_entry());
+        assert_eq!(report.event_count, u64::MAX);
+        assert_eq!(report.rejected_entries, u64::MAX);
     }
 }

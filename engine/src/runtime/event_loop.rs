@@ -11,6 +11,7 @@ pub enum DispatchError {
     OrderQueueClosed,
     Halted,
     SystemNotReady,
+    EventSequenceExhausted,
 }
 
 pub trait RuntimeEventHandler {
@@ -101,7 +102,7 @@ impl TradingRuntime {
         let order_tx = channels.order_tx;
 
         while let Some(event) = market_rx.recv().await {
-            self.processed_events = self.processed_events.saturating_add(1);
+            self.record_processed_event()?;
             let Some(intent) = handler.on_event(event) else {
                 continue;
             };
@@ -132,6 +133,16 @@ impl TradingRuntime {
         self.processed_events
     }
 
+    fn record_processed_event(&mut self) -> Result<(), DispatchError> {
+        let Some(next) = self.processed_events.checked_add(1) else {
+            self.halted = true;
+            self.running = false;
+            return Err(DispatchError::EventSequenceExhausted);
+        };
+        self.processed_events = next;
+        Ok(())
+    }
+
     pub fn dispatch_event<H>(
         &mut self,
         handler: &mut H,
@@ -143,7 +154,7 @@ impl TradingRuntime {
         if self.halted {
             return Err(DispatchError::Halted);
         }
-        self.processed_events = self.processed_events.saturating_add(1);
+        self.record_processed_event()?;
         let Some(intent) = handler.on_event(event) else {
             return Ok(None);
         };
@@ -263,5 +274,22 @@ mod tests {
             Some(OrderIntent::maker_sell(7, 101, 3))
         );
         assert!(!runtime.is_running());
+    }
+
+    #[test]
+    fn exhausted_event_sequence_halts_before_dispatch() {
+        let mut runtime = TradingRuntime::new();
+        runtime.processed_events = u64::MAX;
+        let mut called = false;
+        let mut handler = |_event| {
+            called = true;
+            None
+        };
+        assert_eq!(
+            runtime.dispatch_event(&mut handler, tick()),
+            Err(DispatchError::EventSequenceExhausted)
+        );
+        assert!(!called);
+        assert!(runtime.is_halted());
     }
 }

@@ -76,7 +76,7 @@ impl BinanceMarketDataAdapter {
                 None,
             ),
         };
-        Ok(EventEnvelope {
+        let envelope = EventEnvelope {
             event_id: format!("binance-{symbol}-{sequence}").into(),
             run_id: run_id.into().into(),
             causality_id: format!("binance-cause-{symbol}-{sequence}").into(),
@@ -95,7 +95,11 @@ impl BinanceMarketDataAdapter {
                 mark_price: mark,
                 quantity,
             },
-        })
+        };
+        envelope
+            .validate()
+            .map_err(|_| AdapterError::InvalidEvent)?;
+        Ok(envelope)
     }
 }
 
@@ -124,5 +128,19 @@ mod tests {
         assert_eq!(event.payload.symbol, "BTCUSDT");
         assert_eq!(event.payload.bid, Some(10_000_000_000));
         assert_eq!(event.received_at_ms, 102);
+    }
+
+    #[test]
+    fn raw_adapter_rejects_invalid_causal_envelopes() {
+        let adapter = BinanceMarketDataAdapter::new(8, 8).unwrap();
+        let raw = br#"{"e":"bookTicker","E":100,"T":99,"u":7,"s":"BTCUSDT","b":"100.00000000","B":"1.0","a":"101.00000000","A":"2.0"}"#;
+        assert!(matches!(
+            adapter.normalize_raw(" ", 7, 102, raw),
+            Err(AdapterError::InvalidEvent)
+        ));
+        assert!(matches!(
+            adapter.normalize_raw("run", 7, 99, raw),
+            Err(AdapterError::InvalidEvent)
+        ));
     }
 }

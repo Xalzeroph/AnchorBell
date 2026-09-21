@@ -25,6 +25,31 @@ pub enum UserDataError {
     ListenKeyExpired,
     #[error("user data frame exceeds configured limit")]
     FrameTooLarge,
+    #[error("user data event contains invalid field {0}")]
+    Invalid(&'static str),
+}
+
+fn canonical_upper_identity(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+fn valid_decimal(value: &str, allow_negative: bool) -> bool {
+    let unsigned = if allow_negative {
+        value.strip_prefix('-').unwrap_or(value)
+    } else {
+        value
+    };
+    if unsigned.is_empty() || (!allow_negative && value.starts_with('-')) {
+        return false;
+    }
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    !whole.is_empty()
+        && whole.bytes().all(|byte| byte.is_ascii_digit())
+        && fraction.bytes().all(|byte| byte.is_ascii_digit())
+        && (!unsigned.contains('.') || !fraction.is_empty())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -161,20 +186,37 @@ pub fn parse_user_data_message(payload: &[u8]) -> Result<UserDataEvent, UserData
         .get("E")
         .and_then(Value::as_u64)
         .ok_or(UserDataError::Missing("E"))?;
+    if event_time_ms == 0 {
+        return Err(UserDataError::Invalid("E"));
+    }
     match event {
         "ORDER_TRADE_UPDATE" => {
             let wire: OrderWire =
                 serde_json::from_value(value.get("o").cloned().ok_or(UserDataError::Missing("o"))?)
                     .map_err(|_| UserDataError::Decode)?;
-            if wire.symbol.is_empty() || wire.client_order_id.is_empty() {
-                return Err(UserDataError::Missing("order identity"));
+            let transaction_time_ms = value
+                .get("T")
+                .and_then(Value::as_u64)
+                .ok_or(UserDataError::Missing("T"))?;
+            if !canonical_upper_identity(&wire.symbol)
+                || wire.client_order_id.trim().is_empty()
+                || wire.client_order_id.trim() != wire.client_order_id
+                || wire.order_id <= 0
+                || transaction_time_ms == 0
+                || !matches!(wire.side.as_str(), "BUY" | "SELL")
+                || wire.order_type.trim().is_empty()
+                || wire.time_in_force.trim().is_empty()
+                || wire.status.trim().is_empty()
+                || wire.execution_type.trim().is_empty()
+                || !valid_decimal(&wire.executed_quantity, false)
+                || !valid_decimal(&wire.last_filled_quantity, false)
+                || !valid_decimal(&wire.average_price, false)
+            {
+                return Err(UserDataError::Invalid("order update"));
             }
             Ok(UserDataEvent::OrderUpdate(Box::new(OrderUpdate {
                 event_time_ms,
-                transaction_time_ms: value
-                    .get("T")
-                    .and_then(Value::as_u64)
-                    .ok_or(UserDataError::Missing("T"))?,
+                transaction_time_ms,
                 symbol: wire.symbol,
                 client_order_id: wire.client_order_id,
                 order_id: wire.order_id,
@@ -193,6 +235,24 @@ pub fn parse_user_data_message(payload: &[u8]) -> Result<UserDataEvent, UserData
             let wire: AccountWire =
                 serde_json::from_value(value.get("a").cloned().ok_or(UserDataError::Missing("a"))?)
                     .map_err(|_| UserDataError::Decode)?;
+            if wire.transaction_time_ms == 0
+                || wire.reason.trim().is_empty()
+                || wire.positions.iter().any(|position| {
+                    !canonical_upper_identity(&position.symbol)
+                        || !valid_decimal(&position.position_amount, true)
+                        || !valid_decimal(&position.entry_price, false)
+                        || !valid_decimal(&position.unrealized_profit, true)
+                        || !matches!(position.position_side.as_str(), "BOTH" | "LONG" | "SHORT")
+                })
+                || wire.balances.iter().any(|balance| {
+                    !canonical_upper_identity(&balance.asset)
+                        || !valid_decimal(&balance.wallet_balance, true)
+                        || !valid_decimal(&balance.cross_wallet_balance, true)
+                        || !valid_decimal(&balance.balance_change, true)
+                })
+            {
+                return Err(UserDataError::Invalid("account update"));
+            }
             Ok(UserDataEvent::AccountUpdate(AccountUpdate {
                 event_time_ms,
                 transaction_time_ms: wire.transaction_time_ms,
@@ -242,7 +302,7 @@ impl BinanceUserDataStream {
         listen_key: String,
         http_proxy: Option<String>,
     ) -> Result<Self, UserDataError> {
-        if listen_key.is_empty() {
+        if listen_key.trim().is_empty() || listen_key.trim() != listen_key {
             return Err(UserDataError::Missing("listenKey"));
         }
         Ok(Self {
@@ -330,7 +390,7 @@ mod tests {
             .into_bytes();
         assert!(matches!(
             parse_user_data_message(&payload),
-            Err(UserDataError::Missing("order identity"))
+            Err(UserDataError::Invalid("order update"))
         ));
     }
 
@@ -349,6 +409,29 @@ mod tests {
         assert!(matches!(
             parse_user_data_message(payload),
             Ok(UserDataEvent::Unmodeled { event_type, .. }) if event_type == "ACCOUNT_CONFIG_UPDATE"
+        ));
+    }
+
+    #[test]
+    fn rejects_unstamped_or_malformed_order_updates() {
+        for payload in [
+            br#"{"e":"ORDER_TRADE_UPDATE","E":0,"T":0,"o":{"s":"CXMTUSDT","c":"order-1","i":7,"S":"BUY","o":"LIMIT","f":"GTX","X":"NEW","x":"NEW","z":"0","l":"0","ap":"0"}}"#.as_slice(),
+            br#"{"e":"ORDER_TRADE_UPDATE","E":100,"T":99,"o":{"s":"cxmtusdt","c":"order-1","i":7,"S":"BUY","o":"LIMIT","f":"GTX","X":"NEW","x":"NEW","z":"0","l":"0","ap":"0"}}"#.as_slice(),
+            br#"{"e":"ORDER_TRADE_UPDATE","E":100,"T":99,"o":{"s":"CXMTUSDT","c":"order-1","i":7,"S":"BUY","o":"LIMIT","f":"GTX","X":"NEW","x":"NEW","z":"-1","l":"0","ap":"0"}}"#.as_slice(),
+        ] {
+            assert!(matches!(
+                parse_user_data_message(payload),
+                Err(UserDataError::Invalid(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_account_evidence() {
+        let payload = br#"{"e":"ACCOUNT_UPDATE","E":100,"a":{"T":99,"m":"ORDER","B":[{"a":"usdt","wb":"100","cw":"100","bc":"0"}],"P":[]}}"#;
+        assert!(matches!(
+            parse_user_data_message(payload),
+            Err(UserDataError::Invalid("account update"))
         ));
     }
 }

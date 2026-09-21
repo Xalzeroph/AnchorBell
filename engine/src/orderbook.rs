@@ -60,6 +60,7 @@ pub enum DepthApplyResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderBookError {
     SnapshotRequired,
+    InvalidSequence,
     SequenceGap {
         expected: u64,
         first: u64,
@@ -72,7 +73,9 @@ pub enum OrderBookError {
 // Share the existing replay bridge policy with live snapshot recovery.
 // Afterwards apply_diff still requires exact pu continuity.
 fn bridges_snapshot(update: &DepthUpdate, last: u64) -> bool {
-    let expected = last.saturating_add(1);
+    let Some(expected) = last.checked_add(1) else {
+        return false;
+    };
     (update.first_update_id <= expected && update.final_update_id >= expected)
         || (update
             .previous_final_update_id
@@ -93,7 +96,9 @@ impl LocalOrderBook {
         if buffered.is_empty() {
             return Ok(0);
         }
-        let expected = last_update_id.saturating_add(1);
+        let expected = last_update_id
+            .checked_add(1)
+            .ok_or(OrderBookError::InvalidSequence)?;
         let Some(first_index) = buffered
             .iter()
             .position(|update| bridges_snapshot(update, last_update_id))
@@ -118,7 +123,7 @@ impl LocalOrderBook {
         let last = self
             .last_update_id
             .ok_or(OrderBookError::SnapshotRequired)?;
-        let expected = last.saturating_add(1);
+        let expected = last.checked_add(1).ok_or(OrderBookError::InvalidSequence)?;
         if !bridges_snapshot(update, last) {
             self.valid = false;
             return Err(OrderBookError::SequenceGap {
@@ -154,6 +159,9 @@ impl LocalOrderBook {
         bids: &[(i64, i64)],
         asks: &[(i64, i64)],
     ) -> Result<(), OrderBookError> {
+        if last_update_id == 0 || last_update_id == u64::MAX {
+            return Err(OrderBookError::InvalidSequence);
+        }
         let mut next_bids = BTreeMap::new();
         let mut next_asks = BTreeMap::new();
         for &(price, quantity) in bids {
@@ -181,7 +189,7 @@ impl LocalOrderBook {
         if update.final_update_id <= last {
             return Ok(DepthApplyResult::Duplicate);
         }
-        let expected = last.saturating_add(1);
+        let expected = last.checked_add(1).ok_or(OrderBookError::InvalidSequence)?;
         // The shared bridge rule applies only to the first diff after the
         // snapshot. For later diffs, pu is the authoritative continuity
         // check; U may legitimately jump because one event can cover a
@@ -462,6 +470,17 @@ mod tests {
             book.load_snapshot(1, &[(99, -1)], &[(101, 1)]),
             Err(OrderBookError::InvalidLevel)
         );
+    }
+
+    #[test]
+    fn exhausted_snapshot_sequence_is_rejected() {
+        let mut book = LocalOrderBook::default();
+        for sequence in [0, u64::MAX] {
+            assert_eq!(
+                book.load_snapshot(sequence, &[(99, 1)], &[(101, 1)]),
+                Err(OrderBookError::InvalidSequence)
+            );
+        }
     }
 
     #[test]

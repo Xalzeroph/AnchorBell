@@ -37,6 +37,8 @@ pub struct MarketTruthSnapshot {
 pub enum MarketTruthError {
     #[error("market symbol is empty")]
     EmptySymbol,
+    #[error("market symbol is not canonical")]
+    InvalidSymbol,
     #[error("market sequence regressed")]
     SequenceRegression,
     #[error("market event is stale")]
@@ -63,15 +65,22 @@ impl MarketTruthState {
             .validate()
             .map_err(|_| MarketTruthError::InvalidMarket)?;
         let payload = &event.payload;
-        if payload.symbol.trim().is_empty() {
+        if payload.symbol.is_empty() {
             return Err(MarketTruthError::EmptySymbol);
+        }
+        if !payload
+            .symbol
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+        {
+            return Err(MarketTruthError::InvalidSymbol);
         }
         if event.observed_at_ms > now_ms || now_ms.saturating_sub(event.observed_at_ms) > max_age_ms
         {
             return Err(MarketTruthError::Stale);
         }
         if let Some(previous) = &self.snapshot {
-            if previous.symbol != payload.symbol.trim() {
+            if previous.symbol != payload.symbol {
                 return Err(MarketTruthError::SymbolMismatch);
             }
             if event.sequence <= previous.sequence || event.observed_at_ms < previous.watermark_ms {
@@ -86,7 +95,7 @@ impl MarketTruthState {
             return Err(MarketTruthError::InvalidMarket);
         }
         self.snapshot = Some(MarketTruthSnapshot {
-            symbol: payload.symbol.trim().to_ascii_uppercase(),
+            symbol: payload.symbol.clone(),
             bid,
             ask,
             index_price,
@@ -164,5 +173,17 @@ mod tests {
             state.apply(&other_symbol, 103, 5),
             Err(MarketTruthError::SymbolMismatch)
         );
+    }
+
+    #[test]
+    fn truth_state_rejects_noncanonical_symbols() {
+        for symbol in [" btcusdt", "btcusdt", "BTC/USDT"] {
+            let mut state = MarketTruthState::default();
+            let event = quote_event("run", symbol, 1, 100, 99, 101, 100, 100);
+            assert_eq!(
+                state.apply(&event, 100, 5),
+                Err(MarketTruthError::InvalidSymbol)
+            );
+        }
     }
 }
