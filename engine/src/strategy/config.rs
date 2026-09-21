@@ -148,16 +148,25 @@ impl StrategyProfile {
             );
         }
         if self.policy_id.trim().is_empty()
+            || self.policy_id.trim() != self.policy_id
             || self.experiment_plan_id.trim().is_empty()
+            || self.experiment_plan_id.trim() != self.experiment_plan_id
             || self.default_strategy_variant.trim().is_empty()
+            || self.default_strategy_variant.trim() != self.default_strategy_variant
             || self.market_id.trim().is_empty()
+            || self.market_id.trim() != self.market_id
             || self.universe_id.trim().is_empty()
+            || self.universe_id.trim() != self.universe_id
             || self.asset_class == AssetClass::Unknown
             || self.symbols.is_empty()
             || self.output_root.trim().is_empty()
+            || self.output_root.trim() != self.output_root
             || self.capital_usdt.trim().is_empty()
+            || self.capital_usdt.trim() != self.capital_usdt
             || self.anchor_file.trim().is_empty()
+            || self.anchor_file.trim() != self.anchor_file
             || self.m9_calibration_source_label.trim().is_empty()
+            || self.m9_calibration_source_label.trim() != self.m9_calibration_source_label
         {
             return Err(
                 "strategy profile identity, symbols, output, and capital are required".into(),
@@ -165,10 +174,15 @@ impl StrategyProfile {
         }
         let mut symbols = BTreeSet::new();
         if self.symbols.iter().any(|symbol| {
-            let normalized = symbol.trim().to_ascii_uppercase();
-            normalized.is_empty() || !symbols.insert(normalized)
+            symbol.is_empty()
+                || symbol.trim() != symbol
+                || symbol.to_ascii_uppercase() != *symbol
+                || !symbol
+                    .bytes()
+                    .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+                || !symbols.insert(symbol)
         }) {
-            return Err("strategy profile symbols must be non-empty and unique".into());
+            return Err("strategy profile symbols must be canonical and unique".into());
         }
         if self.entry_threshold_bps < 0
             || self.threshold_scale_ppm <= 0
@@ -204,7 +218,9 @@ impl StrategyProfile {
             || self.max_stale_ms == 0
             || self.run_registry_heartbeat_ms == 0
             || self.runtime_audit_path.trim().is_empty()
+            || self.runtime_audit_path.trim() != self.runtime_audit_path
             || self.anchor_kline_interval.trim().is_empty()
+            || self.anchor_kline_interval.trim() != self.anchor_kline_interval
             || self.anchor_kline_lookback_ms == 0
             || self.anchor_kline_limit == 0
         {
@@ -385,5 +401,20 @@ mod tests {
         let mut negative_queue = profile;
         negative_queue.queue_ahead = -1;
         assert!(negative_queue.validate().is_err());
+    }
+
+    #[test]
+    fn profile_validation_rejects_noncanonical_identities() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../config/anchorbell-simulation.json");
+        let profile = StrategyProfile::load(path).unwrap();
+
+        let mut padded_policy = profile.clone();
+        padded_policy.policy_id = " policy ".into();
+        assert!(padded_policy.validate().is_err());
+
+        let mut lowercase_symbol = profile;
+        lowercase_symbol.symbols[0] = "cxmtusdt".into();
+        assert!(lowercase_symbol.validate().is_err());
     }
 }
