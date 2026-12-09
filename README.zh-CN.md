@@ -1,5 +1,9 @@
 # AnchorBell：Binance 股票永续锚定做市引擎
 
+[![开发状态](https://img.shields.io/badge/status-in%20development-orange.svg)](https://github.com/Xalzeroph/AnchorBell/releases)
+
+> **开发状态：** AnchorBell 仍在积极开发中。发行版属于研究开发版本，不是可直接用于生产交易的稳定系统。
+
 [English](README.md) · **简体中文**
 
 [![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)](https://www.rust-lang.org/)
@@ -57,8 +61,8 @@ cargo 命令。控制台只监听 127.0.0.1，不对局域网开放。
 ```powershell
 git clone https://github.com/Xalzeroph/AnchorBell.git
 cd AnchorBell
-cargo test --workspace --locked
-cargo run -p anchorbell-engine
+cargo build --workspace --locked --bins
+cargo run --locked --bin anchorbell_dashboard
 ```
 
 默认使用 Testnet，并通过环境变量提供凭证。通用只读 smoke 不会下单：
@@ -72,6 +76,8 @@ cargo run -p anchorbell-engine --bin binance_open_orders_smoke --locked
 ```
 
 Production 只读和真实订单的独立开关、凭证变量及确认要求见[双环境手册](docs/DUAL_ENVIRONMENT_RUNBOOK.md)。
+
+Windows 用户可在 [Release](https://github.com/Xalzeroph/AnchorBell/releases) 下载运行包，解压后双击 `Start-AnchorBell-Dashboard.cmd`，浏览器打开 http://127.0.0.1:8787。发行包无需安装 Rust。
 
 ## 开发与安全
 

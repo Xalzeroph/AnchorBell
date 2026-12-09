@@ -1,0 +1,25 @@
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build runtime
+        run: cargo build --release --locked --bin anchorbell_dashboard --bin anchorbell_live --bin anchorbell_simulation --bin anchorbell_backtest --bin anchorbell_simulation_batch --bin anchorbell_oos_select
+      - name: Package
+        shell: pwsh
+        run: ./scripts/package-release.ps1 -Version "$env:GITHUB_REF_NAME"
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$env:GITHUB_REF_NAME" release/*.zip release/*.sha256 --title "AnchorBell $env:GITHUB_REF_NAME" --generate-notes --prerelease
