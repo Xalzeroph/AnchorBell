@@ -1,5 +1,9 @@
 # AnchorBell: Binance Equity Perpetual Anchor-Maker Engine
 
+[![Development status](https://img.shields.io/badge/status-in%20development-orange.svg)](https://github.com/Xalzeroph/AnchorBell/releases)
+
+> **Development status:** AnchorBell is under active development. Releases are research builds, not production-ready trading systems.
+
 <p align="center">
   <strong>Research the close. Quote the deviation. Reduce risk before the deadline.</strong><br>
   A Rust-first, maker-first engine with an adaptive, reduce-only taker escape path for Binance equity perpetual research and controlled Testnet/Production execution.
@@ -89,7 +93,7 @@ recorded data, or a future Binance network adapter.
    explicitly reports any unfilled residual exposure.
 3. Invalid anchors, stale data, and exceeded position limits fail closed.
 4. Testnet and production endpoints are different typed environments.
-5. Credentials are read from the environment or the Windows user credential store and never committed.
+5. Credentials are read from the environment or provided to an isolated dashboard session and never committed.
 6. Exchange effects are acknowledged through explicit lifecycle events.
 7. Historical replay is deterministic and rejects out-of-order input.
 8. Backtest fills state their assumptions instead of pretending to be executions.
@@ -120,14 +124,13 @@ Rust on 127.0.0.1 only; it never exposes the dashboard to the network.
 ```powershell
 git clone https://github.com/Xalzeroph/AnchorBell.git
 cd AnchorBell
-cargo test --workspace --locked
-cargo run -p anchorbell-engine
+cargo build --workspace --locked --bins
+cargo run --locked --bin anchorbell_dashboard
 cargo run -p anchorbell-engine --bin backtest_smoke --locked
 cargo run -p anchorbell-engine --bin market_throughput_smoke --locked
 cargo run -p anchorbell-engine --bin binance_metadata_smoke --locked
 # Or double-click Start-AnchorBell-Dashboard.cmd to open the local control console.
-# In the console, save credentials to the Windows user credential store; leave the
-# credential fields empty on later session applies to load the selected environment.
+# In the console, provide credentials to the current dashboard session.
 # Only when the host network requires an HTTP CONNECT proxy:
 $env:ANCHORBELL_HTTP_PROXY = "http://127.0.0.1:7890"
 cargo run -p anchorbell-engine --bin testnet_market_smoke --locked
@@ -140,7 +143,7 @@ funding metadata, and the required `PRICE_FILTER`, `LOT_SIZE`, `MIN_NOTIONAL`, a
 stale snapshot is reported as a fail-closed diagnostic. Batch public snapshots use bounded
 concurrency. The dashboard's “元数据门禁” button performs the same read-only check for
 the selected environment and symbol. The default production path is not enabled by the core. Before any testnet
-run, set credentials only in the process environment or save them from the local dashboard into the Windows user credential store:
+run, provide credentials only through the process environment or the isolated dashboard session:
 
 ```powershell
 $env:ANCHORBELL_BINANCE_API_KEY = "<testnet-key>"
@@ -179,21 +182,12 @@ For the exact Production read-only gate and credential names, see the
 | `LICENSE` | Apache License 2.0 |
 | `NOTICE` | Attribution and trademark notice |
 
-## Verification
+## Development
 
-Run checks against the exact revision being evaluated:
+Use the repository Rust toolchain and Cargo lockfile. Run `cargo build --workspace --locked --bins` to build, or `cargo test --workspace --locked` to run the existing tests locally. Releases are available on [GitHub](https://github.com/Xalzeroph/AnchorBell/releases). Windows users can extract a release and launch `Start-AnchorBell-Dashboard.cmd`; the browser console is at http://127.0.0.1:8787. No Rust installation is required for the packaged runtime.
 
-```powershell
-cargo fmt --all -- --check
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-```
+Production read-only access and actual order submission remain separately authorized. No live execution evidence is implied by a development release.
 
-The repository contains the core contracts, live adapter boundaries, cryptographic
-request signing, and focused safety tests. End-to-end exchange evidence is still a
-separate operational gate and must not be inferred from unit tests alone. Production
-read-only access is explicitly gated; order submission requires a second independent
-switch and a deliberate confirmation string.
 ## Security and contribution boundaries
 
 - Do not commit API keys, secrets, private keys, account identifiers, or raw

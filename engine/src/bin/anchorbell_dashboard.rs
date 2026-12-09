@@ -271,7 +271,14 @@ async fn main() -> std::io::Result<()> {
         tenant_id,
         session_key: "default".to_owned(),
     };
-    println!("AnchorBell dashboard listening on http://{bind_address}");
+    println!("AnchorBell dashboard listening on http://{}", listener.local_addr()?);
+    #[cfg(windows)]
+    if loopback && env::args().any(|arg| arg == "--open-browser") {
+        let url = format!("http://{}", listener.local_addr()?);
+        let _ = std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .spawn();
+    }
 
     loop {
         let (stream, _) = listener.accept().await?;
@@ -517,25 +524,19 @@ fn runtime_slot_mut<'a>(
 }
 
 fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("engine has a repository parent")
-        .to_path_buf()
+    env::current_dir().expect("dashboard requires a working directory")
 }
 
-fn find_binary(repo: &Path, name: &str) -> Result<PathBuf, String> {
-    for profile in [
-        "target-review\\debug",
-        "target-next\\debug",
-        "target\\debug",
-        "target\\release",
-    ] {
-        let candidate = repo.join(profile).join(format!("{name}.exe"));
-        if candidate.exists() {
-            return Ok(candidate);
-        }
+fn find_binary(name: &str) -> Result<PathBuf, String> {
+    let filename = format!("{name}{}", env::consts::EXE_SUFFIX);
+    if let Some(binary) = env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|dir| dir.join(&filename)))
+        .filter(|path| path.is_file())
+    {
+        return Ok(binary);
     }
-    Err(format!("未找到 {name}.exe，请先完成项目编译"))
+    Err(format!("Executable {filename} is missing. Build the runtime binaries or extract a complete release."))
 }
 
 fn resolve_repo_path(repo: &Path, value: Option<String>, default: &str) -> PathBuf {
@@ -638,7 +639,7 @@ async fn start_runtime(body: Vec<u8>, state: &DashboardState) -> (u16, &'static 
 
     match mode.as_str() {
         "simulation" => {
-            let binary = match find_binary(&repo, "anchorbell_simulation") {
+            let binary = match find_binary("anchorbell_simulation") {
                 Ok(binary) => binary,
                 Err(message) => {
                     return json_response(500, json!({"ok": false, "message": message}))
@@ -728,7 +729,7 @@ async fn start_runtime(body: Vec<u8>, state: &DashboardState) -> (u16, &'static 
             }
             let send_orders =
                 request.allow_orders.unwrap_or(false) && session_config.allow_live_orders;
-            let binary = match find_binary(&repo, "anchorbell_live") {
+            let binary = match find_binary("anchorbell_live") {
                 Ok(binary) => binary,
                 Err(message) => {
                     return json_response(500, json!({"ok": false, "message": message}))
@@ -801,12 +802,12 @@ async fn start_runtime(body: Vec<u8>, state: &DashboardState) -> (u16, &'static 
             let input = resolve_repo_path(
                 &repo,
                 request.input.clone(),
-                "target\\selected-market-records.jsonl",
+                "target/selected-market-records.jsonl",
             );
             let anchors = resolve_repo_path(
                 &repo,
                 request.anchors.clone(),
-                "target\\selected-current-index-anchors.csv",
+                "target/selected-current-index-anchors.csv",
             );
             if !input.exists() || !anchors.exists() {
                 return json_response(
@@ -814,7 +815,7 @@ async fn start_runtime(body: Vec<u8>, state: &DashboardState) -> (u16, &'static 
                     json!({"ok": false, "message": format!("回测输入文件不存在：input={}，anchors={}", input.display(), anchors.display())}),
                 );
             }
-            let binary = match find_binary(&repo, "anchorbell_backtest") {
+            let binary = match find_binary("anchorbell_backtest") {
                 Ok(binary) => binary,
                 Err(message) => {
                     return json_response(500, json!({"ok": false, "message": message}))
